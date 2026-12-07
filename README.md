@@ -34,8 +34,14 @@ local-ai data status                                   # download / update ZIM a
   archive). Everything else works without internet.
 - The command line searches by keyword (`LOCAL_AI_EMBED_BACKEND=none`) unless you set another backend: an
   embedding model next to a large chat model costs memory and speed.
+- Keyword search knows English word forms (`operators` also finds `operator`) and ranks passages that use the
+  words together (`"Bell inequality"`) and that contain all of them first. Tables of contents and index pages come
+  last, and one book has at most three hits in a row, so the hits come from several books.
 - A search takes about half a second once the files are in the OS cache (measured on Windows 11 with 664 files
-  and 23 ZIM archives); the first one after a restart takes a few seconds.
+  and 23 ZIM archives); the first one after a restart takes a few seconds. After an update from a version without
+  word forms, the first search rebuilds the keyword index once (about 10 s for 45,000 passages).
+- Output is plain text with `\n` line ends, also on Windows, and paths are written with `/`, so an agent can pass
+  them to bash as they are.
 
 ### As a skill of a coding agent
 
@@ -48,11 +54,31 @@ name: local-library
 description: Search and read the user's offline library without internet: textbooks and lecture notes, offline Wikipedia and offline programming docs (Python, numpy, pandas, ...). Use before answering from memory on these topics, and for exact API details.
 ---
 
-Run with the bash tool: `L=C:/Users/you/Github/ai/local-ai/.venv/Scripts/local-ai.exe`, then
-`$L list`, `$L search "query" [--en "english terms"]`, `$L read <chunk id>`, `$L wiki "article"`,
-`$L docs "pandas.DataFrame.merge"`. To read on, run what the last line of a reply says (`[Read on: chunk M]` →
-`$L read M`). Cite the book and page you used.
+Run with the bash tool:
+
+```bash
+L=C:/Users/you/Github/ai/local-ai/.venv/Scripts/local-ai.exe
+$L list                                              # library folders, Wikipedia archives, docs (--lib names)
+$L search "quantum harmonic oscillator ladder operators"
+$L search "Schrödinger denklemi" --en "Schrodinger equation"
+$L search "renormalization" --scope quantum-field-theory,particle-physics
+$L read 1234                                         # a chunk id from a search hit, with the text around it
+$L read 1234 --page 2                                # that hit's PDF, one page after the hit's page
+$L wiki "Navier-Stokes equations" --section "Incompressible flow"
+$L docs "pandas.DataFrame.merge"
+```
+
+- With a question in another language pass English terms with `--en`: most books are English.
+- To read on, run what the last line says: `[Read on: chunk M]` → `read M`, `[Read on: chunk N page=3]` →
+  `read N --page 3`. Do not read the next chunk ids one by one: they overlap.
+- Do not pipe the output through `head`: it is already cut to a useful size, and the last line says how to go on.
+- Long `wiki` and `docs` pages end with their section list: ask for one with `--section`.
+- Cite what you used: book title and page, or the article name.
 ````
+
+Instead of the full path, the skill folder can hold a two-line shell script `library` with
+`exec "C:/Users/you/Github/ai/local-ai/.venv/Scripts/local-ai.exe" "$@"`, and `SKILL.md` uses
+`L=~/.pi/agent/skills/local-library/library`: then only the script knows where local-ai is installed.
 
 ## MCP servers
 
@@ -127,7 +153,7 @@ under `~`.
 Workspace layout:
 
 ```
-library.sqlite          search index: chunks, BM25 (FTS5) index and (optional) embedding vectors
+library.sqlite          search index: chunks, BM25 (FTS5, English word stems) index, (optional) embedding vectors
 cache\arxiv\            downloaded arXiv PDFs
 arxiv\metadata.jsonl    harvested arXiv metadata
 figures\  compute\      the compute server's figures and working folder
