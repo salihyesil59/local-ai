@@ -83,15 +83,44 @@ def slugify(text: str, max_len: int = 60) -> str:
     return text[:max_len].strip("-") or "untitled"
 
 
+def _words(text: str) -> list[str]:
+    return [w.lower() for w in re.findall(r"\w+", text or "", flags=re.UNICODE)]
+
+
+# Words that carry no topic; they split the word pairs of fts_phrases and are left out of fts_all.
+STOP_WORDS = set(
+    "a an the of in on at to for from by with and or is are was be as it its this that these those how what why "
+    "when which who do does into than then there their about over under between".split()
+)
+
+
 def fts_query(*texts: str) -> str:
     """Build a safe SQLite FTS5 OR-query from free text (any language)."""
     words = []
     for text in texts:
-        for w in re.findall(r"\w+", text or "", flags=re.UNICODE):
-            w = w.lower()
+        for w in _words(text):
             if len(w) > 1 and w not in words:
                 words.append(w)
     return " OR ".join(f'"{w}"' for w in words[:64])
+
+
+def fts_phrases(*texts: str) -> str:
+    """An FTS5 query for the adjacent word pairs of each text ("harmonic oscillator"), so passages that use the
+    terms together rank above passages that only mention each word somewhere. Empty for single words."""
+    pairs: list[str] = []
+    for text in texts:
+        words = _words(text)
+        for a, b in zip(words, words[1:], strict=False):
+            pair = f'"{a} {b}"'
+            if len(a) > 1 and len(b) > 1 and a not in STOP_WORDS and b not in STOP_WORDS and pair not in pairs:
+                pairs.append(pair)
+    return " OR ".join(pairs[:32])
+
+
+def fts_all(text: str) -> str:
+    """An FTS5 query for passages with every topic word of one text; empty for fewer than two such words."""
+    words = list(dict.fromkeys(w for w in _words(text) if len(w) > 1 and w not in STOP_WORDS))
+    return " AND ".join(f'"{w}"' for w in words[:16]) if len(words) > 1 else ""
 
 
 def rrf(*rankings: list[int], k: int = 60) -> list[int]:

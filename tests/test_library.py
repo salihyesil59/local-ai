@@ -4,8 +4,8 @@ import pymupdf
 import pytest
 from libzim.writer import Creator, Hint, Item, StringProvider
 
-from local_ai.servers.common import HashEmbedder
-from local_ai.servers.library.server import Library, chunk_text, html_sections
+from local_ai.servers.common import HashEmbedder, connect, fts_all, fts_phrases
+from local_ai.servers.library.server import FTS_TOKENIZER, PER_DOC, SCHEMA, Library, chunk_text, html_sections
 
 
 def make_pdf(path, pages):
@@ -248,3 +248,72 @@ def test_a_search_with_a_scope_looks_only_into_that_folder(tmp_path, monkeypatch
     for bad in ("notebooks/none", "../outside"):
         with pytest.raises(ValueError):
             library.search("Hubble", scope=bad)
+
+
+def keyword_library(tmp_path, files: dict[str, str]) -> Library:
+    """A library of text files searched by keyword only (no embeddings)."""
+    folder = tmp_path / "texts"
+    folder.mkdir()
+    for name, text in files.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    no_embed = HashEmbedder()
+    no_embed.embed = lambda texts, query=False: None
+    library = Library(tmp_path / "keyword.sqlite", zim_paths=[], embedder=no_embed)
+    library.index_folder(folder)
+    return library
+
+
+def test_query_helpers_pair_and_join_the_topic_words():
+    assert fts_phrases("the harmonic oscillator of a crystal") == '"harmonic oscillator"'
+    assert fts_phrases("Bell inequality", "Bell inequality") == '"bell inequality"'
+    assert fts_phrases("entropy") == ""
+    assert fts_all("why is the speed of light constant") == '"speed" AND "light" AND "constant"'
+    assert fts_all("entropy") == ""
+
+
+def test_a_word_finds_its_other_forms(tmp_path):
+    library = keyword_library(tmp_path, {"qm.txt": "The ladder operator raises the energy by one quantum."})
+    assert library.search("operators", sources="library")
+    assert library.search("raising", sources="library")
+
+
+def test_words_side_by_side_rank_above_words_apart(tmp_path):
+    apart = "Bell rang. " + "An inequality holds here. " * 3 + "Bell towers. " * 2
+    library = keyword_library(
+        tmp_path, {"apart.txt": apart, "together.txt": "Bell inequality: local hidden variables are ruled out."}
+    )
+    assert library.search("Bell inequality", sources="library")[0]["path"].endswith("together.txt")
+
+
+def test_tables_of_contents_come_after_passages(tmp_path):
+    contents = "\n".join(f"{n}.1 Entropy and temperature {n * 10}" for n in range(1, 12))
+    library = keyword_library(
+        tmp_path, {"contents.txt": contents, "text.txt": "Entropy is defined by the temperature of a system."}
+    )
+    hits = library.search("entropy temperature", sources="library")
+    assert [h["path"].endswith("text.txt") for h in hits] == [True, False]
+
+
+def test_one_file_does_not_fill_all_hits(tmp_path):
+    big = "\n\n".join(
+        f"Part {n}: the geodesic equation. " + "Geodesic. " * 5 + "Filler words. " * 120 for n in range(6)
+    )
+    other = "A long note with many other words. " * 40 + "It mentions a geodesic once."
+    library = keyword_library(tmp_path, {"big.txt": big, "other.txt": other})
+    hits = library.search("geodesic equation", sources="library", k=5)
+    assert [Path(h["path"]).name for h in hits] == ["big.txt"] * PER_DOC + ["other.txt"] + ["big.txt"]
+
+
+def test_an_older_keyword_index_is_rebuilt_with_stemming(tmp_path):
+    db = tmp_path / "old.sqlite"
+    old = connect(db)
+    old.executescript(SCHEMA.replace(FTS_TOKENIZER, "unicode61 remove_diacritics 2"))
+    old.execute("INSERT INTO docs (id, path, kind, title) VALUES (1, 'x.txt', 'text', 'x')")
+    old.execute("INSERT INTO chunks (id, doc_id, ord, text) VALUES (7, 1, 0, 'The ladder operator raises n.')")
+    old.execute("INSERT INTO chunks_fts (rowid, text) VALUES (7, 'The ladder operator raises n.')")
+    old.commit()
+    old.close()
+    no_embed = HashEmbedder()
+    no_embed.embed = lambda texts, query=False: None
+    library = Library(db, zim_paths=[], embedder=no_embed)
+    assert [h["id"] for h in library.search("operators", sources="text")] == [7]

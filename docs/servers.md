@@ -45,9 +45,13 @@ local-ai-index --status
 On Linux the paths are `~/papers`, `~/Zotero`, ... The indexer runs in your shell, so set the `LOCAL_AI_*`
 variables in the shell too if you changed them in `mcp.json` (the Terminal shortcut does this).
 
-**Ranking.** Keyword search (SQLite FTS5 / BM25) always runs. With an embedding model, semantic ranking is added
-and both are merged with reciprocal-rank fusion; optional cross-encoder re-ranking with `LOCAL_AI_RERANK_MODEL`
-(e.g. `BAAI/bge-reranker-v2-m3`, extra `[rerank]`). The example configs set `LOCAL_AI_EMBED_BACKEND=none`:
+**Ranking.** Keyword search (SQLite FTS5 / BM25, English word stems: `operators` also finds `operator`) always
+runs, as several rankings: passages with any of the words, with the words side by side (`"harmonic oscillator"`),
+and with all topic words of the query or of `english_query`. With an embedding model, semantic ranking is added;
+all are merged with reciprocal-rank fusion; optional cross-encoder re-ranking with `LOCAL_AI_RERANK_MODEL`
+(e.g. `BAAI/bge-reranker-v2-m3`, extra `[rerank]`). Tables of contents and index pages come after the passages,
+and one file has at most three hits in a row, so the hits come from several books. A database from an older
+version gets its keyword index rebuilt once, on the first search (a few seconds). The example configs set `LOCAL_AI_EMBED_BACKEND=none`:
 next to a 35B model an embedding model costs speed, and the model bridges languages itself through
 `english_query`.
 

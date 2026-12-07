@@ -13,8 +13,10 @@ embeddings from the model server when it has an embedding model (LOCAL_AI_EMBED_
 LOCAL_AI_LIBRARY is indexed automatically: changed files are picked up on the next search (a large first index is
 spread over several searches; `local-ai-index` does it in one go). Zotero, BibTeX and arXiv metadata are added with
 `local-ai-index`. ZIM archives are too large to index fully: a search with sources=zim fetches candidate articles
-through each archive's own full-text index and caches their sections. BM25 and embedding rankings are merged with
-reciprocal-rank fusion, then optionally re-ranked with a cross-encoder (LOCAL_AI_RERANK_MODEL).
+through each archive's own full-text index and caches their sections. BM25 rankings (any word, words side by side,
+all words; with English word stems) and the embedding ranking are merged with reciprocal-rank fusion, then
+optionally re-ranked with a cross-encoder (LOCAL_AI_RERANK_MODEL). Tables of contents and indexes go last, and one
+file has at most PER_DOC hits in a row.
 
 Environment:
   LOCAL_AI_WORKSPACE         workspace root (default ~/local-ai-workspace)
@@ -49,6 +51,8 @@ from local_ai.servers.common import (
     NOTEBOOKS,
     connect,
     from_blob,
+    fts_all,
+    fts_phrases,
     fts_query,
     library_dir,
     make_embedder,
@@ -78,7 +82,10 @@ SOURCE_KINDS = {"library": LIBRARY_KINDS, "pdf": LIBRARY_KINDS, "zim": {"zim"}, 
 AUTO_INDEX_EVERY = 30  # seconds between checks of LOCAL_AI_LIBRARY for changed files
 AUTO_INDEX_BUDGET = 20  # seconds of indexing per search; a large first index continues on later searches
 
-SCHEMA = """
+# porter: "operators" also finds "operator", "inequalities" finds "inequality" (the books are mostly English)
+FTS_TOKENIZER = "porter unicode61 remove_diacritics 2"
+PER_DOC = 3  # hits of one file in a row at most; more of it follow the other files' hits
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS docs (
     id INTEGER PRIMARY KEY,
     path TEXT UNIQUE NOT NULL,
@@ -96,7 +103,7 @@ CREATE TABLE IF NOT EXISTS chunks (
     embedding BLOB
 );
 CREATE INDEX IF NOT EXISTS chunks_doc ON chunks(doc_id, ord);
-CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, tokenize='unicode61 remove_diacritics 2');
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, tokenize='{FTS_TOKENIZER}');
 """
 
 
@@ -125,6 +132,7 @@ class Library:
         self.conn = connect(self.db_path)
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.executescript(SCHEMA)
+        self._update_fts()
         existing = {r["name"] for r in self.conn.execute("PRAGMA table_info(docs)")}
         for column in META_COLUMNS:
             if column not in existing:
@@ -147,6 +155,17 @@ class Library:
         self.auto_pending = 0  # library files still waiting for the automatic index
 
     # -- storage -------------------------------------------------------------
+
+    def _update_fts(self) -> None:
+        """Rebuild the keyword index of an older database with the current tokenizer (a few seconds)."""
+        row = self.conn.execute("SELECT sql FROM sqlite_master WHERE name = 'chunks_fts'").fetchone()
+        if FTS_TOKENIZER in row["sql"]:
+            return
+        print("rebuilding the keyword index (once) ...", file=sys.stderr)
+        self.conn.execute("DROP TABLE chunks_fts")
+        self.conn.executescript(SCHEMA)
+        self.conn.execute("INSERT INTO chunks_fts (rowid, text) SELECT id, text FROM chunks")
+        self.conn.commit()
 
     @staticmethod
     def _expand_zims(paths: list[str]) -> list[Path]:
@@ -451,20 +470,28 @@ class Library:
         within = "AND (" + " OR ".join(["substr(d.path, 1, ?) = ?"] * len(prefixes)) + ")"
         scoped = tuple(x for prefix in prefixes for x in (len(prefix), prefix))
 
-        # 1) keyword ranking (BM25)
-        bm25_ids: list[int] = []
-        match = fts_query(query, english_query)
-        if match:
-            bm25_ids = [
-                r["id"]
-                for r in self.conn.execute(
-                    f"""SELECT c.id FROM chunks_fts f JOIN chunks c ON c.id = f.rowid
-                        JOIN docs d ON d.id = c.doc_id
-                        WHERE chunks_fts MATCH ? AND d.kind IN ({placeholders}) {within}
-                        ORDER BY bm25(chunks_fts) LIMIT 50""",
-                    (match, *kinds, *scoped),
+        # 1) keyword rankings (BM25): any of the words; the words side by side; all words of the query, and all
+        # of the English terms. A passage that is in several of them is about the topic, not only near it.
+        keyword_rankings: list[list[int]] = []
+        for match in (
+            fts_query(query, english_query),
+            fts_phrases(query, english_query),
+            fts_all(query),
+            fts_all(english_query),
+        ):
+            if match:
+                keyword_rankings.append(
+                    [
+                        r["id"]
+                        for r in self.conn.execute(
+                            f"""SELECT c.id FROM chunks_fts f JOIN chunks c ON c.id = f.rowid
+                                JOIN docs d ON d.id = c.doc_id
+                                WHERE chunks_fts MATCH ? AND d.kind IN ({placeholders}) {within}
+                                ORDER BY bm25(chunks_fts) LIMIT 50""",
+                            (match, *kinds, *scoped),
+                        )
+                    ]
                 )
-            ]
 
         # 2) embedding ranking
         dense_ids: list[int] = []
@@ -484,10 +511,12 @@ class Library:
                     top = np.argsort(-scores)[:50]
                     dense_ids = [rows[i]["id"] for i in top]
 
-        ranked = rrf(bm25_ids, dense_ids)[: max(k * 3, 20)]
+        ranked = rrf(*keyword_rankings, dense_ids)[: max(k * 3, 20)]
         hits = [self._chunk(cid) for cid in ranked]
         hits = self._rerank(query if not english_query else f"{query} / {english_query}", hits)
-        return hits[:k]
+        # tables of contents and indexes match many words but say nothing: after the passages
+        hits = [h for h in hits if not is_navigation(h["text"])] + [h for h in hits if is_navigation(h["text"])]
+        return spread(hits, PER_DOC)[:k]
 
     def _rerank(self, query: str, hits: list[dict]) -> list[dict]:
         model_name = os.environ.get("LOCAL_AI_RERANK_MODEL")
@@ -561,6 +590,28 @@ class Library:
             "stale_vectors_from": self.stale_model,
             "embeddings_available": self.embedder.embed(["ping"]) is not None,
         }
+
+
+_PAGE_NUMBER_AT_END = re.compile(r"(\.\s*){3,}\d+\s*$|\s\d{1,4}\s*$|,\s*\d{1,4}(–\d+)?\s*$")
+
+
+def is_navigation(text: str) -> bool:
+    """A table of contents or an index page: most lines end in a page number, or dotted leaders."""
+    lines = [line for line in text.split("\n") if line.strip()]
+    if not lines:
+        return True
+    ending_in_number = sum(bool(_PAGE_NUMBER_AT_END.search(line)) for line in lines)
+    return ending_in_number / len(lines) > 0.4 or text.count(". . .") >= 4
+
+
+def spread(hits: list[dict], per_doc: int) -> list[dict]:
+    """At most per_doc hits of one file in a row: the rest of its hits follow the hits of the other files."""
+    seen: dict[str, int] = {}
+    first, later = [], []
+    for h in hits:
+        seen[h["path"]] = seen.get(h["path"], 0) + 1
+        (first if seen[h["path"]] <= per_doc else later).append(h)
+    return first + later
 
 
 def display_path(path: str) -> str:
