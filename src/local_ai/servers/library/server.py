@@ -125,6 +125,21 @@ def chunk_text(text: str, size: int = CHUNK_CHARS, overlap: int = CHUNK_OVERLAP)
     return [c for c in chunks if c]
 
 
+def library_files(root: Path) -> list[tuple[Path, os.stat_result]]:
+    """The PDF, Markdown and text files under `root` with their size and modification time, sorted by path.
+    os.scandir reads both from the directory listing on Windows, so an unchanged library is checked without a
+    system call per file (Path.rglob with is_file and stat made two)."""
+    files, folders = [], [root]
+    while folders:
+        with os.scandir(folders.pop()) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    folders.append(Path(entry.path))
+                elif os.path.splitext(entry.name)[1].lower() in TEXT_SUFFIXES and entry.is_file():
+                    files.append((Path(entry.path), entry.stat()))
+    return sorted(files, key=lambda f: f[0])
+
+
 RUNNING_EDGE = 3  # lines at the top and at the bottom of a page where running heads and footers sit
 
 
@@ -274,13 +289,16 @@ class Library:
         stats = {"indexed": 0, "unchanged": 0, "failed": 0, "chunks": 0, "removed": 0, "pending": 0}
         started = time.monotonic()
         seen = set()
-        files = [p for p in sorted(root.rglob("*")) if p.suffix.lower() in TEXT_SUFFIXES and p.is_file()]
-        for done, path in enumerate(files):
+        files = library_files(root)
+        known = {
+            r["path"]: r
+            for r in self.conn.execute("SELECT path, mtime, size FROM docs WHERE path LIKE ?", (f"{root}{os.sep}%",))
+        }
+        for done, (path, st) in enumerate(files):
             if progress:
                 progress(done, len(files), path.relative_to(root).as_posix())
             seen.add(str(path))
-            st = path.stat()
-            row = self.conn.execute("SELECT mtime, size FROM docs WHERE path = ?", (str(path),)).fetchone()
+            row = known.get(str(path))
             if row and not force and row["mtime"] == st.st_mtime and row["size"] == st.st_size:
                 stats["unchanged"] += 1
                 continue
