@@ -14,13 +14,6 @@
       "env": {
         "LOCAL_AI_WORKSPACE": "/home/you/local-ai-workspace"
       }
-    },
-    "notebook": {
-      "command": "/home/you/local-ai/.venv/bin/local-ai-notebook",
-      "env": {
-        "LOCAL_AI_WORKSPACE": "/home/you/local-ai-workspace",
-        "LOCAL_AI_EMBED_BACKEND": "none"
-      }
     }
   }
 }

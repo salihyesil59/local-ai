@@ -4,8 +4,8 @@
 
 Kiwix publishes topic archives of Wikipedia and the DevDocs documentation as single files, updated monthly.
 `nopic` archives keep the full text and the formulas (as TeX) without images. Put them into `LOCAL_AI_ZIM_DIR`
-(default `%USERPROFILE%\wiki-zim`, on Linux `~/wiki-zim`) and restart `local-ai ui` (or the agent) so the
-servers reload.
+(default `%USERPROFILE%\wiki-zim`, on Linux `~/wiki-zim`) and restart the MCP client so the servers
+reload. The command line (`local-ai docs`, `local-ai wiki`) sees them at once.
 
 | Archive | Size |
 |---|---|
@@ -19,6 +19,8 @@ How the servers use them:
 
 - `wikipedia` reads the `wikipedia_*` files (language from the ZIM metadata), `docs` the `devdocs_*` files.
 - `search_library` with `sources=zim` searches passages in all archives.
+- On the command line: `local-ai wiki`, `local-ai docs` and `local-ai search --sources zim`; `local-ai list` shows
+  which archives were found.
 
 Browse newer releases at [download.kiwix.org/zim/wikipedia](https://download.kiwix.org/zim/wikipedia/) and
 [download.kiwix.org/zim/devdocs](https://download.kiwix.org/zim/devdocs/), or use the data commands below.
@@ -27,7 +29,7 @@ Browse newer releases at [download.kiwix.org/zim/wikipedia](https://download.kiw
 
 Put books, lecture notes and papers (PDF / .md / .txt, subfolders included) into `LOCAL_AI_LIBRARY` (default
 `%USERPROFILE%\local-ai-library`, on Linux `~/local-ai-library`; an existing `physics-library` folder is still used
-when there is no `local-ai-library`), or drop them onto the **Offline** view of the web UI, which copies them there.
+when there is no `local-ai-library`).
 Free sources that work well:
 
 - David Tong's Cambridge lecture notes ([davidtong.org/teaching](https://davidtong.org/teaching/));

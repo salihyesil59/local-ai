@@ -41,12 +41,12 @@ import re
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from local_ai.servers.common import (
     NOTEBOOKS,
-    FastMCP,
     connect,
     from_blob,
     fts_query,
@@ -64,6 +64,9 @@ from local_ai.servers.common import (
 )
 from local_ai.servers.library import arxiv, importers, zim
 from local_ai.servers.library.zim import html_sections
+
+if TYPE_CHECKING:
+    from local_ai.servers.common import FastMCP
 
 CHUNK_CHARS = 2000
 CHUNK_OVERLAP = 200
@@ -569,7 +572,40 @@ def format_hit(hit: dict, max_chars: int | None = 700) -> str:
     return f"[chunk {hit['id']}] {hit['kind']} | {hit['title']} | {hit['locator']}\n{meta}source: {source}\n{text}"
 
 
+def search_text(
+    lib: Library, query: str, english_query: str = "", sources: str = "library,arxiv", k: int = 8, scope: str = ""
+) -> str:
+    """search_library's answer as text, shared by the MCP tool and the command line."""
+    try:
+        hits = lib.search(query, k=max(1, min(k, 20)), sources=sources, english_query=english_query, scope=scope)
+    except ValueError as e:
+        return f"Error: {e}"
+    note = (
+        f"\n\n(Note: {lib.auto_pending} library files are not indexed yet; they are added on the next searches.)"
+        if lib.auto_pending
+        else ""
+    )
+    if not hits:
+        return "No matches. Try other terms or an English query." + note
+    return "\n\n---\n\n".join(format_hit(h) for h in hits) + note
+
+
+def read_text(lib: Library, source: str | int, page: int = 1, pages: int = 2) -> str:
+    """read_library's answer: a chunk with the passages around it, or pages of a file."""
+    ref = str(source).strip().removeprefix("chunk").strip()
+    try:
+        if ref.isdigit():
+            if (page, pages) == (1, 2):
+                return format_hit(lib.read_chunk(int(ref), neighbors=1), max_chars=None)
+            return lib.read_chunk_pages(int(ref), page, pages)
+        return lib.read_file(str(source), page, pages)
+    except (FileNotFoundError, ValueError):
+        return f"Not found: {source}. Pass a chunk id or a source path exactly as search shows it."
+
+
 def build_server(library: Library | None = None) -> FastMCP:
+    from local_ai.servers.common import FastMCP  # here, not at the top: the command line does not load mcp
+
     lib = library or Library()
     mcp = FastMCP(
         "library",
@@ -595,18 +631,7 @@ def build_server(library: Library | None = None) -> FastMCP:
         scope: a folder of the library, e.g. "notebooks/cosmology" (a notebook the user chose): only its files are
         searched and sources is ignored. Empty: everything in sources.
         """
-        try:
-            hits = lib.search(query, k=max(1, min(k, 20)), sources=sources, english_query=english_query, scope=scope)
-        except ValueError as e:
-            return f"Error: {e}"
-        note = (
-            f"\n\n(Note: {lib.auto_pending} library files are not indexed yet; they are added on the next searches.)"
-            if lib.auto_pending
-            else ""
-        )
-        if not hits:
-            return "No matches. Try other terms or an English query." + note
-        return "\n\n---\n\n".join(format_hit(h) for h in hits) + note
+        return search_text(lib, query, english_query, sources, k, scope)
 
     @mcp.tool()
     def read_library(source: str | int, page: int = 1, pages: int = 2) -> str:
@@ -617,15 +642,7 @@ def build_server(library: Library | None = None) -> FastMCP:
         A chunk id of a PDF with page or pages reads that PDF from the chunk's page on (page 1 = the chunk's page,
         page 3 = two pages further), so a passage can be read on.
         """
-        ref = str(source).strip().removeprefix("chunk").strip()
-        try:
-            if ref.isdigit():
-                if (page, pages) == (1, 2):
-                    return format_hit(lib.read_chunk(int(ref), neighbors=1), max_chars=None)
-                return lib.read_chunk_pages(int(ref), page, pages)
-            return lib.read_file(str(source), page, pages)
-        except (FileNotFoundError, ValueError):
-            return f"Not found: {source}. Pass a chunk id or a source path exactly as search shows it."
+        return read_text(lib, source, page, pages)
 
     mcp.tool()(zim.wikipedia)
     mcp.tool()(zim.docs)
@@ -653,16 +670,11 @@ def index_main(argv: list[str] | None = None) -> None:
     parser.add_argument("--categories", help="with --arxiv: comma-separated categories, e.g. hep-th,quant-ph")
     parser.add_argument("--since", default="", help="with --arxiv: only papers from this date (YYYY-MM-DD)")
     parser.add_argument("--force", action="store_true", help="re-index unchanged items too")
-    parser.add_argument(
-        "--reembed", action="store_true", help="embed everything again with the current model (library and memory)"
-    )
+    parser.add_argument("--reembed", action="store_true", help="embed the library again with the current model")
     parser.add_argument("--status", action="store_true", help="show index status")
     args = parser.parse_args(argv)
     if args.reembed:
-        from local_ai.servers.notebook.memory import Memory
-
         print("library chunks re-embedded:", Library().reembed())
-        print("memories re-embedded:", Memory(workspace_root() / "memory.sqlite").reembed())
         return
     if args.status:
         print(Library().status())

@@ -1,5 +1,5 @@
-"""Shared helpers for the MCP servers: settings from LOCAL_AI_* environment variables, FastMCP import
-compatibility, embeddings and small text utilities."""
+"""Shared helpers for the MCP servers and the command line: settings from LOCAL_AI_* environment variables,
+FastMCP import compatibility, embeddings and small text utilities."""
 
 from __future__ import annotations
 
@@ -16,14 +16,19 @@ from pathlib import Path
 
 import numpy as np
 
-from local_ai.core.llm import DEFAULT_BASE_URL
+DEFAULT_BASE_URL = "http://localhost:8888/v1"  # embeddings: Unsloth Studio's usual port; LOCAL_AI_BASE_URL for others
 
-try:
-    from mcp.server.fastmcp import FastMCP  # noqa: F401  (re-exported)
-except ImportError:  # mcp >= 2 renamed FastMCP to MCPServer
-    from mcp.server.mcpserver import MCPServer as FastMCP  # noqa: F401
 
-BUILTIN_SKILLS = Path(__file__).resolve().parent.parent / "skills"
+def __getattr__(name: str):
+    """FastMCP is imported on first use: the mcp package takes ~0.7 s to load, which the command line never needs."""
+    if name != "FastMCP":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    try:
+        from mcp.server.fastmcp import FastMCP
+    except ImportError:  # mcp >= 2 renamed FastMCP to MCPServer
+        from mcp.server.mcpserver import MCPServer as FastMCP
+    globals()["FastMCP"] = FastMCP
+    return FastMCP
 
 
 def workspace_root() -> Path:

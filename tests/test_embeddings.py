@@ -5,7 +5,6 @@ import json
 from local_ai.servers import common
 from local_ai.servers.common import DEFAULT_EMBED_MODEL, Embedder, HashEmbedder
 from local_ai.servers.library.server import Library
-from local_ai.servers.notebook.memory import Memory
 
 
 class Recorder(HashEmbedder):
@@ -76,13 +75,3 @@ def test_library_model_change_disables_dense_until_reembed(tmp_path):
     assert lib.search("Planck law")[0]["title"]  # keyword search still works
     assert lib.reembed() == 1
     assert Library(db, zim_paths=[], embedder=Recorder("model-b")).stale_model is None
-
-
-def test_memory_model_change_and_reembed(tmp_path):
-    path = tmp_path / "m.sqlite"
-    Memory(path, embedder=Recorder("model-a")).remember("The speed of light is 299792458 m/s.")
-    mem = Memory(path, embedder=Recorder("model-b"))
-    assert mem.stale_model == "model-a"
-    assert mem.recall("speed of light")  # BM25 still finds it
-    assert mem.reembed() == 1
-    assert Memory(path, embedder=Recorder("model-b")).stale_model is None

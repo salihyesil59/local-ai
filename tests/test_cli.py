@@ -1,0 +1,86 @@
+"""The command line (local-ai search / read / wiki / docs / list) over a small library of its own."""
+
+import subprocess
+import sys
+
+import pytest
+
+from local_ai import cli
+
+PLANCK = "Planck's law describes black-body radiation. The spectral radiance depends on temperature and frequency."
+NOETHER = "Noether's theorem: every continuous symmetry of the action has a conserved quantity."
+
+
+@pytest.fixture
+def library(tmp_path, monkeypatch):
+    lib = tmp_path / "library"
+    (lib / "physics").mkdir(parents=True)
+    (lib / "physics" / "planck.md").write_text(PLANCK, encoding="utf-8")
+    (lib / "noether.txt").write_text(NOETHER, encoding="utf-8")
+    monkeypatch.setenv("LOCAL_AI_WORKSPACE", str(tmp_path / "workspace"))
+    monkeypatch.setenv("LOCAL_AI_LIBRARY", str(lib))
+    monkeypatch.setenv("LOCAL_AI_ZIM_DIR", "")
+    monkeypatch.setenv("LOCAL_AI_EMBED_BACKEND", "none")
+    return lib
+
+
+def run(capsys, *argv):
+    code = cli.main(list(argv))
+    return code, capsys.readouterr().out
+
+
+def test_search_finds_a_passage_and_read_shows_it_whole(library, capsys):
+    code, out = run(capsys, "search", "black-body", "radiation")
+    assert code == 0
+    assert "Planck's law" in out and "source: physics" in out
+    chunk = out.split("[chunk ", 1)[1].split("]", 1)[0]
+    code, out = run(capsys, "read", chunk)
+    assert code == 0 and "spectral radiance" in out
+
+
+def test_read_a_file_by_its_path_with_forward_slashes(library, capsys):
+    code, out = run(capsys, "read", "physics/planck.md")
+    assert code == 0 and "Planck's law" in out
+
+
+def test_scope_limits_the_search_to_one_folder(library, capsys):
+    _, out = run(capsys, "search", "theorem", "symmetry", "--scope", "physics")
+    assert "Noether" not in out
+
+
+def test_unknown_source_fails_with_a_hint(library, capsys):
+    code, out = run(capsys, "read", "999999")
+    assert code == 1 and out.startswith("Not found: 999999")
+
+
+def test_no_match_says_what_to_try(library, capsys):
+    _, out = run(capsys, "search", "zzzqqq")
+    assert "No matches" in out
+
+
+def test_list_names_the_library_folders_and_no_archives(library, capsys):
+    code, out = run(capsys, "list")
+    assert code == 0
+    assert "physics" in out and "Offline Wikipedia: none" in out and "Offline docs (for --lib): none" in out
+
+
+def test_docs_without_archives_says_so(library, capsys):
+    _, out = run(capsys, "docs", "pathlib.Path.glob")
+    assert "No offline documentation installed" in out
+
+
+def test_the_command_line_does_not_load_mcp(library):
+    """mcp takes most of a search's start-up time and only the MCP servers need it."""
+    code = (
+        "import sys; from local_ai import cli; cli.main(['search', 'Planck']); "
+        "sys.exit(1 if 'mcp' in sys.modules else 0)"
+    )
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True).returncode == 0
+
+
+def test_the_mcp_server_still_offers_both_tools(library):
+    from local_ai.servers.library.server import build_server
+
+    server = build_server()
+    names = {tool.name for tool in server._tool_manager.list_tools()}
+    assert {"search_library", "read_library", "wikipedia", "docs"} <= names

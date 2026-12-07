@@ -2,7 +2,8 @@
 
 All servers are stdio MCP servers installed as commands: `.venv\Scripts\local-ai-<name>.exe` on Windows,
 `.venv/bin/local-ai-<name>` on Linux. They read the `LOCAL_AI_*` variables listed in the
-[README](../README.md#configuration). Each job is done by exactly one tool:
+[README](../README.md#configuration). The `library` tools are also on the command line (`local-ai search`, `read`,
+`wiki`, `docs`; see the README). Each job is done by exactly one tool:
 
 | Job | Tool |
 |---|---|
@@ -12,7 +13,7 @@ All servers are stdio MCP servers installed as commands: `.venv\Scripts\local-ai
 | programming documentation | `library` → `docs` |
 | arXiv online | `library` → `search_arxiv`, `read_arxiv` |
 | calculations, units, algebra | `compute` → `python`, `check_units`, `solve` |
-| notes, sources, reports, memory, skills | `notebook` |
+| a PDF or Word file from Markdown | `documents` → `make_pdf`, `make_docx` |
 
 ## library
 
@@ -72,11 +73,10 @@ database:
 - `library.sqlite` has a `docs` table (files, ZIM articles, references) and a `chunks` table: each chunk's text,
   page and, with embeddings, its vector (float16, 2 KB per chunk for Qwen3-Embedding-0.6B). `chunks_fts` is the
   BM25 index.
-- `memory.sqlite` stores the notebook's memories the same way.
 
 **Changing the embedding model.** Vectors of different models are not comparable. Each database records the
 model that produced its vectors (`meta` table). After a model change, semantic ranking turns off and keyword
-search keeps working until `local-ai-index --reembed` embeds the library and memory again. Qwen3-Embedding
+search keeps working until `local-ai-index --reembed` embeds the library again. Qwen3-Embedding
 expects a task instruction before queries; the servers add one automatically for it and for the server's
 `default` embedding model (`LOCAL_AI_EMBED_QUERY_TASK`, empty turns it off).
 
@@ -98,33 +98,15 @@ model Unsloth Studio is set up with).
 
 Code runs as your user in `<workspace>\compute`; it is not a sandbox.
 
-## notebook
 
-[`src/local_ai/servers/notebook/server.py`](../src/local_ai/servers/notebook/server.py): workspace, memory and
-skills, used by the research agent.
+## documents
+
+[`src/local_ai/servers/documents/server.py`](../src/local_ai/servers/documents/server.py): an answer as a file.
 
 | Tool | Purpose |
 |---|---|
-| `create_project`, `write_note`, `append_note`, `read_note`, `list_notes`, `list_projects` | per-question notes |
-| `add_source`, `list_sources` | register sources (with exact quotes) → citation number `[n]` |
-| `save_report`, `read_report` | final report with an auto-generated References section |
-| `export_report` | html (self-contained), md, bib, and tex / docx / pdf via pandoc |
-| `remember`, `recall`, `forget` | long-term memory across projects: facts (with sources), lessons, user preferences |
-| `list_skills`, `load_skill` | research procedures |
+| `make_pdf` | Markdown (headings, tables, code, LaTeX formulas) as a PDF in `<workspace>\outputs`; `also_docx` adds a Word copy |
+| `make_docx` | the same as a Word file; formulas become Word equations |
 
-Built-in skills ([`src/local_ai/skills`](../src/local_ai/skills)): `derivation`, `dimensional-analysis`,
-`fermi-estimate`, `literature-review`, `paper-summary`, `compare-theories`, `numerical-simulation`. Add your own as
-Markdown with front matter in `<workspace>\skills\` or a folder in `LOCAL_AI_SKILLS`; a skill with the same name
-overrides the built-in one:
-
-```markdown
----
-name: my-skill
-description: what it is for
-when_to_use: when the agent should pick it
----
-Step-by-step instructions...
-```
-
-Optional front matter `max_steps`, `max_tool_chars` and `max_tokens` raises the agent's limits for the
-sub-question that uses the skill (`paper-summary` does, to read a whole paper).
+Needs [pandoc](https://pandoc.org) (`winget install JohnMacFarlane.Pandoc`), and for PDF a LaTeX engine (xelatex,
+lualatex, pdflatex or tectonic).

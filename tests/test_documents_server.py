@@ -1,8 +1,6 @@
-"""The documents server: Markdown from the model becomes a PDF or Word file, and a chat is always offered it."""
+"""The documents server: Markdown from the model becomes a PDF or Word file."""
 
-import json
 import shutil
-import sys
 import zipfile
 
 import pytest
@@ -38,9 +36,7 @@ def test_a_word_file_in_the_outputs_folder_and_a_second_one_keeps_the_first(tmp_
 
 @pytest.mark.skipif(not shutil.which("pandoc"), reason="pandoc not installed")
 def test_a_pdf(tmp_path, monkeypatch):
-    from local_ai.servers.export import pdf_engine
-
-    if not pdf_engine():
+    if not docs.pdf_engine():
         pytest.skip("no LaTeX engine")
     monkeypatch.setenv("LOCAL_AI_WORKSPACE", str(tmp_path))
     assert docs.make_pdf(MARKDOWN, title="Kara delik").startswith("Saved PDF: ")
@@ -51,23 +47,3 @@ def test_a_pdf(tmp_path, monkeypatch):
         f"Saved DOCX: {tmp_path / 'outputs' / 'ikisi.docx'}",
     ]
     assert zipfile.is_zipfile(tmp_path / "outputs" / "ikisi.docx")
-
-
-@pytest.mark.anyio
-async def test_a_chat_is_offered_the_documents_tools_and_told_how_to_use_them(tmp_path):
-    from local_ai.core.mcp_bridge import MCPBridge, load_mcp_config
-    from local_ai.research.config import AgentSettings
-    from local_ai.web.runs import Run, run_chat
-    from web_helpers import ScriptedClient
-
-    env = {"LOCAL_AI_WORKSPACE": str(tmp_path)}
-    config = tmp_path / "mcp.json"
-    config.write_text(json.dumps({"mcpServers": {"documents": {
-        "command": sys.executable, "args": ["-m", "local_ai.servers.documents.server"], "env": env}}}))  # fmt: skip
-    client = ScriptedClient([("Hazır.", [])])
-    run = Run(id="c", question="PDF olarak ver", project="", mode="chat")
-    async with MCPBridge(load_mcp_config(config)) as bridge:
-        await run_chat(run, "PDF olarak ver", {}, AgentSettings(model="test"), client, bridge)
-    offered = {t["function"]["name"] for t in client.requests[0]["tools"]}
-    assert offered == {"documents__make_pdf", "documents__make_docx"}
-    assert "make_pdf" in client.requests[0]["messages"][0]["content"]  # the system prompt says when to use it
