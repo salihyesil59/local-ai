@@ -6,7 +6,7 @@ import re
 import urllib.parse
 from pathlib import Path
 
-from local_ai.servers.common import MAX_OUTPUT, cache_dir, http_get, library_dir, truncate
+from local_ai.servers.common import MAX_OUTPUT, cache_dir, http_get, library_dir, strip_running_lines, truncate
 
 PAGE_BUDGET = MAX_OUTPUT - 400  # characters of whole pages in one reply (the rest is the header and a note)
 
@@ -69,10 +69,11 @@ def read_arxiv(arxiv_id: str, page: int = 1, pages: int = 4, query: str = "") ->
     return read_pages(path, f"arXiv:{aid}", page, pages, query)
 
 
-def read_pages(path, label: str, page: int, pages: int, query: str = "") -> str:
+def read_pages(path, label: str, page: int, pages: int, query: str = "", running: dict[str, int] | None = None) -> str:
     """Pages page .. page + pages - 1 of a PDF as text, or with a query the first pages that contain it.
     Only whole pages are returned: when the pages asked for are longer than one reply, the reply ends with the
-    page to go on with."""
+    page to go on with. With `running` (a library PDF's running_lines) its running heads and footers are
+    left out, as in the index."""
     import pymupdf
 
     with pymupdf.open(path) as doc:
@@ -89,7 +90,10 @@ def read_pages(path, label: str, page: int, pages: int, query: str = "") -> str:
             wanted = list(range(max(page, 1), min(page + pages - 1, total) + 1))
         shown, used = [], len(head)
         for n in wanted:
-            text = f"--- page {n} ---\n{doc[n - 1].get_text()}"
+            body = doc[n - 1].get_text()
+            if running:
+                body = strip_running_lines([body], running, start=n)[0]
+            text = f"--- page {n} ---\n{body}"
             if shown and used + len(text) > PAGE_BUDGET:
                 break
             shown.append(text)

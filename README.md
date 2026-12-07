@@ -37,9 +37,12 @@ local-ai data status                                   # download / update ZIM a
 - Keyword search knows English word forms (`operators` also finds `operator`) and ranks passages that use the
   words together (`"Bell inequality"`) and that contain all of them first. Tables of contents and index pages come
   last, and one book has at most three hits in a row, so the hits come from several books.
-- Running heads and footers of PDFs (a book's title or a copyright line on every page) are left out of the index,
-  so they do not match every search for their words. An index from an older version keeps them until
-  `local-ai index --force` (about two minutes for 664 files; embeddings are made again if a backend is set).
+- Running heads and footers of PDFs (a book's title or a copyright line on every page) are left out of the index
+  and of the pages `read` shows, so they do not match every search for their words. An index from an older
+  version keeps them until `local-ai index --force` (about two minutes for 664 files; embeddings are made again
+  if a backend is set).
+- `local-ai index` lists the PDFs that have no text: scans, which need OCR (e.g. `ocrmypdf`) before they can be
+  searched.
 - A search takes about 0.4 s once the files are in the OS cache (measured on Windows 11 with 664 files
   and 23 ZIM archives); the first one after a restart takes a few seconds. After an update from a version without
   word forms, the first search rebuilds the keyword index once (about 10 s for 45,000 passages).

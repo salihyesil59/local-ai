@@ -38,6 +38,7 @@ Run:  local-ai-library            (MCP server, stdio)
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -56,8 +57,10 @@ from local_ai.servers.common import (
     library_dir,
     make_embedder,
     rrf,
+    running_lines,
     set_embedding_model,
     stored_embedding_model,
+    strip_running_lines,
     to_blob,
     truncate,
     workspace_root,
@@ -91,7 +94,8 @@ CREATE TABLE IF NOT EXISTS docs (
     kind TEXT NOT NULL,              -- pdf | text | zim
     title TEXT,
     mtime REAL, size INTEGER,
-    indexed_at REAL
+    indexed_at REAL,
+    running TEXT                     -- JSON: a PDF's running heads and footers, see running_lines
 );
 CREATE TABLE IF NOT EXISTS chunks (
     id INTEGER PRIMARY KEY,
@@ -140,49 +144,6 @@ def library_files(root: Path) -> list[tuple[Path, os.stat_result]]:
     return sorted(files, key=lambda f: f[0])
 
 
-RUNNING_EDGE = 3  # lines at the top and at the bottom of a page where running heads and footers sit
-
-
-def _running_key(line: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"\d+", "#", line)).strip().lower()
-
-
-def strip_running_lines(pages: list[str]) -> list[str]:
-    """Remove running heads and footers from a PDF's pages: a line of two or more words among the first or last
-    RUNNING_EDGE lines of at least a fifth of the pages (and of three), with numbers ignored ("Copyright ... 2021
-    v2.0", a book's title, a licence note). They say nothing about the page, but match every search for their
-    words. The first occurrence stays, so a chapter's opening page keeps its title. Page numbers, equation numbers
-    and one-word lines ("Exercises") are kept."""
-    edges = []
-    for text in pages:
-        lines = [ln for ln in text.splitlines() if ln.strip()]
-        edges.append({_running_key(ln) for ln in lines[:RUNNING_EDGE] + lines[-RUNNING_EDGE:]})
-    counts: dict[str, int] = {}
-    for keys in edges:
-        for key in keys:
-            counts[key] = counts.get(key, 0) + 1
-    limit = max(3, len(pages) // 5)
-    running = {k for k, n in counts.items() if n >= limit and len(re.findall(r"[^\W\d_]{2,}", k)) >= 2}
-    if not running:
-        return pages
-    seen: set[str] = set()
-    out = []
-    for text in pages:
-        lines = text.splitlines()
-        filled = [i for i, ln in enumerate(lines) if ln.strip()]
-        edge = set(filled[:RUNNING_EDGE] + filled[-RUNNING_EDGE:])
-        kept = []
-        for i, ln in enumerate(lines):
-            key = _running_key(ln) if i in edge else ""
-            if key in running:
-                if key in seen:
-                    continue
-                seen.add(key)
-            kept.append(ln)
-        out.append("\n".join(kept))
-    return out
-
-
 class Library:
     def __init__(self, db_path: Path | None = None, zim_paths: list[str] | None = None, embedder=None):
         self.db_path = db_path or workspace_root() / "library.sqlite"
@@ -191,7 +152,7 @@ class Library:
         self.conn.executescript(SCHEMA)
         self._update_fts()
         existing = {r["name"] for r in self.conn.execute("PRAGMA table_info(docs)")}
-        for column in META_COLUMNS:
+        for column in (*META_COLUMNS, "running"):
             if column not in existing:
                 self.conn.execute(f"ALTER TABLE docs ADD COLUMN {column} TEXT")
         self.embedder = embedder or make_embedder()
@@ -306,13 +267,14 @@ class Library:
                 stats["pending"] += 1
                 continue
             try:
-                items, title = self._extract(path)
+                items, title, running = self._extract(path)
             except Exception as e:  # corrupt or encrypted file
                 print(f"skip {path}: {e}", file=sys.stderr)
                 stats["failed"] += 1
                 continue
             kind = "pdf" if path.suffix.lower() == ".pdf" else "text"
             doc_id = self._upsert_doc(str(path), kind, title, st.st_mtime, st.st_size)
+            self._set_running(doc_id, running)
             stats["chunks"] += self._add_chunks(doc_id, items)
             stats["indexed"] += 1
             self.conn.commit()
@@ -348,7 +310,9 @@ class Library:
             raise FileNotFoundError(file)
         page, pages = max(page, 1), max(1, min(pages, 10))
         if path.suffix.lower() == ".pdf":
-            return arxiv.read_pages(path, display_path(str(path)), page, pages)
+            row = self.conn.execute("SELECT running FROM docs WHERE path = ?", (str(path),)).fetchone()
+            running = json.loads(row["running"]) if row and row["running"] else None
+            return arxiv.read_pages(path, display_path(str(path)), page, pages, running=running)
         body = path.read_text(encoding="utf-8", errors="replace")
         parts = [body[i : i + 3000] for i in range(0, len(body), 3000)] or [""]
         total = len(parts)
@@ -406,8 +370,9 @@ class Library:
                     ):
                         stats["unchanged"] += 1
                         continue
-                    items, _ = self._extract(pdf)
+                    items, _, running = self._extract(pdf)
                     doc_id = self._upsert_doc(str(pdf), "pdf", rec["title"], st.st_mtime, st.st_size, rec)
+                    self._set_running(doc_id, running)
                 else:
                     text = "\n\n".join(t for t in (rec["title"], rec.get("abstract", "")) if t)
                     if not text.strip():
@@ -429,20 +394,37 @@ class Library:
         return stats
 
     @staticmethod
-    def _extract(path: Path) -> tuple[list[tuple[str, str]], str]:
+    def _extract(path: Path) -> tuple[list[tuple[str, str]], str, dict[str, int]]:
+        """A file's chunks, its title and, for a PDF, its running heads and footers (see running_lines)."""
         if path.suffix.lower() == ".pdf":
             import pymupdf
 
             items = []
             with pymupdf.open(path) as doc:
                 title = (doc.metadata or {}).get("title") or path.stem
-                pages = strip_running_lines([page.get_text() for page in doc])
-            for page_no, text in enumerate(pages, 1):
+                pages = [page.get_text() for page in doc]
+            running = running_lines(pages)
+            for page_no, text in enumerate(strip_running_lines(pages, running), 1):
                 for chunk in chunk_text(text):
                     items.append((f"page {page_no}", chunk))
-            return items, title
+            return items, title, running
         text = path.read_text(encoding="utf-8", errors="replace")
-        return [(f"part {i}", c) for i, c in enumerate(chunk_text(text), 1)], path.stem
+        return [(f"part {i}", c) for i, c in enumerate(chunk_text(text), 1)], path.stem, {}
+
+    def _set_running(self, doc_id: int, running: dict[str, int]) -> None:
+        self.conn.execute(
+            "UPDATE docs SET running = ? WHERE id = ?", (json.dumps(running) if running else None, doc_id)
+        )
+
+    def textless(self, folder: str | Path | None = None) -> list[str]:
+        """Indexed PDFs (under `folder`, if given) without any text: scans, which need OCR to be searched."""
+        root = f"{Path(folder).expanduser().resolve()}{os.sep}%" if folder else "%"
+        rows = self.conn.execute(
+            """SELECT d.path FROM docs d WHERE d.kind = 'pdf' AND d.path LIKE ?
+               AND NOT EXISTS (SELECT 1 FROM chunks c WHERE c.doc_id = d.id) ORDER BY d.path""",
+            (root,),
+        ).fetchall()
+        return [r["path"] for r in rows]
 
     # -- ZIM -----------------------------------------------------------------
 
@@ -652,6 +634,7 @@ class Library:
             "embedding_model": getattr(self.embedder, "model", None),
             "stale_vectors_from": self.stale_model,
             "embeddings_available": self.embedder.embed(["ping"]) is not None,
+            "pdfs_without_text": [display_path(p) for p in self.textless()],
         }
 
 
@@ -824,6 +807,11 @@ def index_main(argv: list[str] | None = None) -> None:
         print("warning: embedding endpoint unavailable; indexing for keyword search only", file=sys.stderr)
     if args.folder:
         print("folder:", lib.index_folder(args.folder, args.force))
+        textless = lib.textless(args.folder)
+        if textless:
+            print(f"{len(textless)} PDFs have no text (scans? they need OCR, e.g. ocrmypdf, to be searched):")
+            for path in textless:
+                print("  " + display_path(path))
     if args.zotero:
         print("zotero:", lib.index_records(importers.from_zotero(args.zotero), args.force))
     for bib in args.bib:

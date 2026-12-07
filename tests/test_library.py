@@ -111,6 +111,27 @@ def test_strip_running_lines_keeps_content_and_first_heading():
     assert strip_running_lines(["Same Title\nA", "Same Title\nB"]) == ["Same Title\nA", "Same Title\nB"]
 
 
+def test_running_heads_are_left_out_of_index_and_read_and_scans_are_listed(tmp_path, monkeypatch):
+    papers = tmp_path / "papers"
+    papers.mkdir()
+    words = "alpha beta gamma delta epsilon zeta".split()
+    make_pdf(
+        papers / "book.pdf", [f"Field Theory Notes\n\n{w} field on page {n}.\n\n{n}" for n, w in enumerate(words, 1)]
+    )
+    make_pdf(papers / "scan.pdf", ["", ""])
+    monkeypatch.setenv("LOCAL_AI_LIBRARY", str(papers))
+    library = Library(tmp_path / "run.sqlite", zim_paths=[], embedder=HashEmbedder())
+    library.index_folder(str(papers))
+
+    texts = [r["text"] for r in library.conn.execute("SELECT text FROM chunks ORDER BY id")]
+    assert sum("Field Theory Notes" in t for t in texts) == 1  # only on the first page
+    page1, page3 = library.read_file("book.pdf", page=1, pages=1), library.read_file("book.pdf", page=3, pages=1)
+    assert "Field Theory Notes" in page1
+    assert "Field Theory Notes" not in page3 and "gamma field on page 3." in page3
+    assert [Path(p).name for p in library.textless()] == ["scan.pdf"]
+    assert library.textless(papers / "elsewhere") == []
+
+
 def test_html_sections():
     sections = html_sections("<h1>T</h1><p>a</p><script>x()</script><h2>H</h2><p>b &amp; c</p>")
     assert sections == [("T", "a"), ("H", "b & c")]

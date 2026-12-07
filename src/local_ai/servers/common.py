@@ -147,6 +147,50 @@ def truncate(text: str, limit: int = MAX_OUTPUT) -> str:
     return text if len(text) <= limit else text[:limit] + f"\n...[{len(text) - limit} characters truncated]"
 
 
+RUNNING_EDGE = 3  # lines at the top and at the bottom of a page where running heads and footers sit
+
+
+def _running_key(line: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"\d+", "#", line)).strip().lower()
+
+
+def _edge_lines(lines: list[str]) -> set[int]:
+    filled = [i for i, ln in enumerate(lines) if ln.strip()]
+    return set(filled[:RUNNING_EDGE] + filled[-RUNNING_EDGE:])
+
+
+def running_lines(pages: list[str]) -> dict[str, int]:
+    """A PDF's running heads and footers: lines of two or more words among the first or last RUNNING_EDGE lines
+    of at least a fifth of the pages (and of three), with numbers ignored ("Copyright ... 2021 v2.0", a book's
+    title, a licence note). They say nothing about the page, but match every search for their words. Returns
+    each line's key with the page (from 1) where it first occurs; page numbers, equation numbers and one-word
+    lines ("Exercises") are not running lines."""
+    first: dict[str, int] = {}
+    counts: dict[str, int] = {}
+    for page_no, text in enumerate(pages, 1):
+        lines = text.splitlines()
+        for key in {_running_key(lines[i]) for i in _edge_lines(lines)}:
+            counts[key] = counts.get(key, 0) + 1
+            first.setdefault(key, page_no)
+    limit = max(3, len(pages) // 5)
+    return {k: first[k] for k, n in counts.items() if n >= limit and len(re.findall(r"[^\W\d_]{2,}", k)) >= 2}
+
+
+def strip_running_lines(pages: list[str], running: dict[str, int] | None = None, start: int = 1) -> list[str]:
+    """Pages (numbered from `start`) without their running lines (running_lines of these pages if not given).
+    A running line stays on the page where it first occurs, so a chapter's opening page keeps its title."""
+    running = running_lines(pages) if running is None else running
+    if not running:
+        return pages
+    out = []
+    for page_no, text in enumerate(pages, start):
+        lines = text.splitlines()
+        edge = _edge_lines(lines)
+        kept = [ln for i, ln in enumerate(lines) if i not in edge or running.get(_running_key(ln), page_no) == page_no]
+        out.append("\n".join(kept))
+    return out
+
+
 def http_get(url: str, timeout: float = 30) -> bytes:
     import urllib.request  # on first use: it takes ~50 ms to load, which a keyword search never needs
 
