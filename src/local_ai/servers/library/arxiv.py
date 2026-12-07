@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import urllib.parse
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from local_ai.servers.common import MAX_OUTPUT, cache_dir, http_get, library_dir, truncate
@@ -29,6 +28,8 @@ def search_arxiv(query: str, max_results: int = 5, newest_first: bool = False) -
             "sortOrder": "descending",
         }
     )
+    import xml.etree.ElementTree as ET  # on first use, like the request itself
+
     root = ET.fromstring(http_get(f"https://export.arxiv.org/api/query?{params}"))
     out = []
     for e in root.findall("a:entry", ATOM):

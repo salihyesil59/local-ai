@@ -10,8 +10,6 @@ import re
 import sqlite3
 import sys
 import unicodedata
-import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -150,6 +148,8 @@ def truncate(text: str, limit: int = MAX_OUTPUT) -> str:
 
 
 def http_get(url: str, timeout: float = 30) -> bytes:
+    import urllib.request  # on first use: it takes ~50 ms to load, which a keyword search never needs
+
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
@@ -207,6 +207,9 @@ class Embedder:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
+        import urllib.error
+        import urllib.request
+
         req = urllib.request.Request(f"{self.base_url}/embeddings", data=body, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:

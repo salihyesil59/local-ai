@@ -1,6 +1,7 @@
 """Embedding model defaults, query instructions and the guard against mixing vectors of different models."""
 
 import json
+import urllib.request
 
 from local_ai.servers import common
 from local_ai.servers.common import DEFAULT_EMBED_MODEL, Embedder, HashEmbedder
@@ -36,7 +37,7 @@ def test_default_model_and_query_instruction(monkeypatch):
         requests.append(req)
         return Response()
 
-    monkeypatch.setattr(common.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     e = Embedder()
     assert e.model == DEFAULT_EMBED_MODEL == "default"
     e.embed(["Kara cisim nedir?"], query=True)
