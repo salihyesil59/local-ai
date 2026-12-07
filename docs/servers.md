@@ -31,6 +31,8 @@ All servers are stdio MCP servers installed as commands: `.venv\Scripts\local-ai
 **Indexing.** `LOCAL_AI_LIBRARY` is indexed automatically: a search first picks up new and changed files
 (checked at most every 30 seconds; a large first index is spread over several searches, up to ~20 s each).
 `local-ai-index` indexes it in one go, about 20 s for 560 files. Scanned PDFs have no text and need OCR first.
+Running heads and footers that repeat on a PDF's pages are left out of the index (the first one stays);
+`local-ai-index --force` applies this to files indexed by an older version.
 Other collections are added from the shell:
 
 ```powershell

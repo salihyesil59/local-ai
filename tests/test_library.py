@@ -5,7 +5,15 @@ import pytest
 from libzim.writer import Creator, Hint, Item, StringProvider
 
 from local_ai.servers.common import HashEmbedder, connect, fts_all, fts_phrases
-from local_ai.servers.library.server import FTS_TOKENIZER, PER_DOC, SCHEMA, Library, chunk_text, html_sections
+from local_ai.servers.library.server import (
+    FTS_TOKENIZER,
+    PER_DOC,
+    SCHEMA,
+    Library,
+    chunk_text,
+    html_sections,
+    strip_running_lines,
+)
 
 
 def make_pdf(path, pages):
@@ -81,6 +89,26 @@ def test_chunking_overlaps_and_respects_size():
     text = ("Sentence number one is here. " * 200).strip()
     chunks = chunk_text(text, size=500, overlap=50)
     assert len(chunks) > 5 and all(len(c) <= 500 for c in chunks)
+
+
+def test_strip_running_lines_keeps_content_and_first_heading():
+    words = "alpha beta gamma delta epsilon zeta eta theta iota kappa".split()
+    pages = [
+        "\n".join(
+            [f"Copyright Press 2021 v{n}.0", "Gauge Theory", "Exercises"]
+            + [f"The {w} field meets the {words[n - 1]} field." for w in words[:4]]
+            + [f"(3.{n})", str(n)]
+        )
+        for n in range(1, 11)
+    ]
+    out = strip_running_lines(pages)
+    assert out[0].splitlines()[:2] == ["Copyright Press 2021 v1.0", "Gauge Theory"]  # first occurrence stays
+    assert all("Copyright" not in p and "Gauge Theory" not in p for p in out[1:])
+    # one-word lines, equation and page numbers and the body stay on every page
+    assert all("Exercises" in p and f"(3.{n})" in p for n, p in enumerate(out, 1))
+    assert out[9].splitlines()[-1] == "10" and "The delta field meets the kappa field." in out[9]
+    # a line on fewer than three pages is not a running head
+    assert strip_running_lines(["Same Title\nA", "Same Title\nB"]) == ["Same Title\nA", "Same Title\nB"]
 
 
 def test_html_sections():

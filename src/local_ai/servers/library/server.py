@@ -125,6 +125,49 @@ def chunk_text(text: str, size: int = CHUNK_CHARS, overlap: int = CHUNK_OVERLAP)
     return [c for c in chunks if c]
 
 
+RUNNING_EDGE = 3  # lines at the top and at the bottom of a page where running heads and footers sit
+
+
+def _running_key(line: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"\d+", "#", line)).strip().lower()
+
+
+def strip_running_lines(pages: list[str]) -> list[str]:
+    """Remove running heads and footers from a PDF's pages: a line of two or more words among the first or last
+    RUNNING_EDGE lines of at least a fifth of the pages (and of three), with numbers ignored ("Copyright ... 2021
+    v2.0", a book's title, a licence note). They say nothing about the page, but match every search for their
+    words. The first occurrence stays, so a chapter's opening page keeps its title. Page numbers, equation numbers
+    and one-word lines ("Exercises") are kept."""
+    edges = []
+    for text in pages:
+        lines = [ln for ln in text.splitlines() if ln.strip()]
+        edges.append({_running_key(ln) for ln in lines[:RUNNING_EDGE] + lines[-RUNNING_EDGE:]})
+    counts: dict[str, int] = {}
+    for keys in edges:
+        for key in keys:
+            counts[key] = counts.get(key, 0) + 1
+    limit = max(3, len(pages) // 5)
+    running = {k for k, n in counts.items() if n >= limit and len(re.findall(r"[^\W\d_]{2,}", k)) >= 2}
+    if not running:
+        return pages
+    seen: set[str] = set()
+    out = []
+    for text in pages:
+        lines = text.splitlines()
+        filled = [i for i, ln in enumerate(lines) if ln.strip()]
+        edge = set(filled[:RUNNING_EDGE] + filled[-RUNNING_EDGE:])
+        kept = []
+        for i, ln in enumerate(lines):
+            key = _running_key(ln) if i in edge else ""
+            if key in running:
+                if key in seen:
+                    continue
+                seen.add(key)
+            kept.append(ln)
+        out.append("\n".join(kept))
+    return out
+
+
 class Library:
     def __init__(self, db_path: Path | None = None, zim_paths: list[str] | None = None, embedder=None):
         self.db_path = db_path or workspace_root() / "library.sqlite"
@@ -375,9 +418,10 @@ class Library:
             items = []
             with pymupdf.open(path) as doc:
                 title = (doc.metadata or {}).get("title") or path.stem
-                for page_no, page in enumerate(doc, 1):
-                    for chunk in chunk_text(page.get_text()):
-                        items.append((f"page {page_no}", chunk))
+                pages = strip_running_lines([page.get_text() for page in doc])
+            for page_no, text in enumerate(pages, 1):
+                for chunk in chunk_text(text):
+                    items.append((f"page {page_no}", chunk))
             return items, title
         text = path.read_text(encoding="utf-8", errors="replace")
         return [(f"part {i}", c) for i, c in enumerate(chunk_text(text), 1)], path.stem
