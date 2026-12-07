@@ -48,6 +48,25 @@ def test_scope_limits_the_search_to_one_folder(library, capsys):
     assert "Noether" not in out
 
 
+def test_scope_takes_several_folders(library, capsys):
+    (library / "math").mkdir()
+    (library / "math" / "groups.md").write_text("A symmetry group acts on a set.", encoding="utf-8")
+    _, out = run(capsys, "search", "symmetry", "radiation", "--scope", "physics,math")
+    assert "source: physics/planck.md" in out and "source: math/groups.md" in out and "Noether" not in out
+
+
+def test_reading_a_chunk_says_which_chunk_comes_next(library, capsys):
+    paragraphs = [f"Paragraph {n} about entropy. " + "Filler words go here. " * 80 for n in range(1, 6)]
+    (library / "physics" / "long.txt").write_text("\n\n".join(paragraphs), encoding="utf-8")
+    _, out = run(capsys, "search", "entropy", "--scope", "physics", "-k", "20")
+    first = min(int(c.split("]", 1)[0]) for c in out.split("[chunk ")[1:])
+    _, out = run(capsys, "read", str(first))
+    assert "Paragraph 1 " in out and "Paragraph 4 " not in out
+    following = int(out.rsplit("[Read on: chunk ", 1)[1].split("]", 1)[0])
+    _, out = run(capsys, "read", str(following))
+    assert "Paragraph 4 " in out
+
+
 def test_unknown_source_fails_with_a_hint(library, capsys):
     code, out = run(capsys, "read", "999999")
     assert code == 1 and out.startswith("Not found: 999999")

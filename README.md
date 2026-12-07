@@ -12,8 +12,9 @@ local-ai list                                          # what is available offli
 local-ai search "quantum harmonic oscillator ladder operators"
 local-ai search "Schrödinger denklemi" --en "Schrodinger equation"
 local-ai search "Noether theorem" --sources library,zim   # also offline Wikipedia and docs (slower)
-local-ai search "renormalization" --scope quantum-field-theory
+local-ai search "renormalization" --scope quantum-field-theory,particle-physics
 local-ai read 1234                                     # a chunk id from a search hit, with the text around it
+local-ai read 1234 --page 2                            # that hit's PDF, one page after the hit's page
 local-ai read quantum-mechanics/griffiths.pdf --page 120 --pages 2
 local-ai wiki "Navier-Stokes equations" --section "Incompressible flow"
 local-ai wiki "Türev" --lang tr
@@ -23,7 +24,9 @@ local-ai data status                                   # download / update ZIM a
 ```
 
 - `search` hits show a chunk id, the title, the page and `source:`. Read on with `read <chunk id>`, or read pages
-  of the file with `read <source> --page P`.
+  of the file with `read <source> --page P`. A reply that does not reach the end of the file says what to read
+  next: `[Read on: chunk M]` or `[Read on: chunk N page=3]`.
+- `--scope` takes one or more folders of the library (as `list` shows them), separated by commas.
 - `search` looks in the library by default; `--sources` adds `zim` (offline Wikipedia and docs) and `arxiv`
   (offline arXiv abstracts, after `local-ai data arxiv harvest` and `local-ai index --arxiv`).
 - Most books are in English: with a question in another language, pass English key terms with `--en`.
@@ -47,7 +50,8 @@ description: Search and read the user's offline library without internet: textbo
 
 Run with the bash tool: `L=C:/Users/you/Github/ai/local-ai/.venv/Scripts/local-ai.exe`, then
 `$L list`, `$L search "query" [--en "english terms"]`, `$L read <chunk id>`, `$L wiki "article"`,
-`$L docs "pandas.DataFrame.merge"`. Write file paths with `/`. Cite the book and page you used.
+`$L docs "pandas.DataFrame.merge"`. To read on, run what the last line of a reply says (`[Read on: chunk M]` →
+`$L read M`). Cite the book and page you used.
 ````
 
 ## MCP servers

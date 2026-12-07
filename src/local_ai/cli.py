@@ -1,6 +1,6 @@
 """local-ai: the offline library from the command line, for people and for coding agents (pi, Claude Code, ...).
 
-local-ai search "query" [--en "english terms"] [--sources library,zim,arxiv] [-k 8] [--scope folder]
+local-ai search "query" [--en "english terms"] [--sources library,zim,arxiv] [-k 8] [--scope folder,...]
 local-ai read <chunk id | file> [--page 1] [--pages 2]
 local-ai wiki "article" [--lang en|tr] [--section name] [--online]
 local-ai docs "pathlib.Path.glob" [--lib python] [--section name]
@@ -90,7 +90,9 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--en", default="", help="English key terms; recommended when the query is not English")
     s.add_argument("--sources", default="library", help="comma list of library, zim, arxiv (default: library)")
     s.add_argument("-k", type=int, default=8, help="number of hits, at most 20 (default: 8)")
-    s.add_argument("--scope", default="", help="search only this folder of the library, e.g. quantum-mechanics")
+    s.add_argument(
+        "--scope", default="", help="search only these folders of the library, e.g. quantum-mechanics,cosmology"
+    )
     s.set_defaults(fn=cmd_search)
 
     r = sub.add_parser("read", help="read more of a search hit: a chunk id, or a file as search shows it")
@@ -122,7 +124,8 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(AttributeError, ValueError):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+            # "\n", not Windows' "\r\n": the output goes to an agent, where every "\r" is a wasted token
+            stream.reconfigure(encoding="utf-8", errors="replace", newline="\n")
     # index and data keep their own options: hand them the rest of the line
     if argv and argv[0] == "index":
         from local_ai.servers.library.server import index_main

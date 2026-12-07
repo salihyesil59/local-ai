@@ -152,9 +152,13 @@ def test_library_folder_is_indexed_on_search_and_readable(tmp_path, monkeypatch)
     library = Library(tmp_path / "auto.sqlite", zim_paths=[], embedder=HashEmbedder())
 
     hit = library.search("hydrogen ground state")[0]  # no index step: the library folder is picked up here
-    assert f"source: {Path('qm') / 'atoms.pdf'}" in server.format_hit(hit)
+    assert "source: qm/atoms.pdf" in server.format_hit(hit)
     page2 = library.read_file(str(Path("qm") / "atoms.pdf"), page=2, pages=1)
     assert "(2 pages)" in page2 and "13.6" in page2 and "Intro" not in page2
+    assert "Read on" not in page2  # the last page
+    assert "[Read on: page=2 of 2]" in library.read_file("qm/atoms.pdf", page=1, pages=1)
+    intro = library.search("intro page")[0]
+    assert f"[Read on: chunk {intro['id']} page=2]" in library.read_chunk_pages(intro["id"], page=1, pages=1)
     with pytest.raises(FileNotFoundError):
         library.read_file(str(tmp_path / "auto.sqlite"))  # outside the library and not indexed
 

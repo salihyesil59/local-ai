@@ -21,8 +21,8 @@ All servers are stdio MCP servers installed as commands: `.venv\Scripts\local-ai
 
 | Tool | Purpose |
 |---|---|
-| `search_library` | passages from your library (`LOCAL_AI_LIBRARY`: PDF / .md / .txt, subfolders included, plus Zotero / BibTeX items) and offline arXiv abstracts; `sources=zim` also searches inside the offline Wikipedia and documentation archives. Any language, plus an optional `english_query`. Hits show a chunk id, page and source, and authors / year / DOI / citekey when known |
-| `read_library` | a hit with the passages around it (chunk id), or pages of a library file (`source` as a hit shows it) |
+| `search_library` | passages from your library (`LOCAL_AI_LIBRARY`: PDF / .md / .txt, subfolders included, plus Zotero / BibTeX items) and offline arXiv abstracts; `sources=zim` also searches inside the offline Wikipedia and documentation archives. Any language, plus an optional `english_query`. `scope` limits it to folders of the library (comma separated). Hits show a chunk id, page and source, and authors / year / DOI / citekey when known |
+| `read_library` | a hit with the passages around it (chunk id), or pages of a library file (`source` as a hit shows it); a reply that does not reach the end says what to read next (`[Read on: chunk M]`, `[Read on: page=P of T]`) |
 | `wikipedia` | English / Turkish Wikipedia article from the `wikipedia_*` ZIM archives (TeX formulas kept); online as fallback, `online=True` skips the archive for very recent topics |
 | `docs` | offline programming documentation from the `devdocs_*` ZIM archives (Python, numpy, pandas, matplotlib, ...); code blocks keep their indentation |
 | `search_arxiv` / `read_arxiv` | arXiv API search (`newest_first` for recent work) and PDF page reading; needs internet, PDFs are cached in `<workspace>\cache\arxiv` |

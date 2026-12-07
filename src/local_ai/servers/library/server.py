@@ -2,7 +2,7 @@
 
 Tools:
   search_library  passages from your library (LOCAL_AI_LIBRARY), offline arXiv abstracts and, on request, ZIM archives;
-                  scope limits it to one folder of the library (a notebook: notebooks/<name>)
+                  scope limits it to some folders of the library
   read_library    pages of a library file, or a search hit with its neighbours
   wikipedia     a Wikipedia article (or one section) from the offline archives, online as fallback
   docs          offline programming documentation (DevDocs archives)
@@ -274,7 +274,8 @@ class Library:
         parts = [body[i : i + 3000] for i in range(0, len(body), 3000)] or [""]
         total = len(parts)
         selected = [f"--- part {n} ---\n{parts[n - 1]}" for n in range(page, min(page + pages, total + 1))]
-        return truncate(f"{display_path(str(path))} ({total} parts)\n\n" + "\n\n".join(selected))
+        more = f"\n\n[Read on: page={page + pages} of {total}]" if page + pages <= total else ""
+        return truncate(f"{display_path(str(path))} ({total} parts)\n\n" + "\n\n".join(selected)) + more
 
     def embed_missing(self, batch: int = 32) -> int:
         """Embed chunks indexed while the embedding endpoint was unavailable."""
@@ -412,6 +413,10 @@ class Library:
 
     # -- search --------------------------------------------------------------
 
+    def scope_folders(self, scope: str) -> list[Path]:
+        """The folders of a comma-separated scope, e.g. "quantum-mechanics,mathematical-physics"."""
+        return [self.scope_folder(s) for s in scope.split(",") if s.strip()]
+
     def scope_folder(self, scope: str) -> Path:
         """The folder of the library a search is limited to; ValueError for one that is not in it."""
         root = library_dir().resolve()
@@ -427,23 +432,24 @@ class Library:
     def search(
         self, query: str, k: int = 8, sources: str = "library,arxiv", english_query: str = "", scope: str = ""
     ) -> list[dict]:
-        """scope: a folder of the library (a notebook); only its files are searched, and they are indexed first,
-        so a file added a moment ago is found."""
+        """scope: folders of the library, separated by commas (a notebook); only their files are searched, and
+        they are indexed first, so a file added a moment ago is found."""
         wanted = {s.strip().lower() for s in sources.split(",") if s.strip()} or {"library", "arxiv"}
         kinds = set().union(*(SOURCE_KINDS.get(w, {w}) for w in wanted))
-        prefix = ""
+        prefixes = [""]
         if scope.strip():
-            folder = self.scope_folder(scope)
-            self.index_folder(str(folder))
-            kinds, prefix = set(LIBRARY_KINDS), f"{folder}{os.sep}"
+            folders = self.scope_folders(scope)
+            for folder in folders:
+                self.index_folder(str(folder))
+            kinds, prefixes = set(LIBRARY_KINDS), [f"{folder}{os.sep}" for folder in folders]
         elif kinds & LIBRARY_KINDS:
             self.ensure_library()
         if "zim" in kinds:
             self._zim_candidates([query, english_query])
         placeholders = ",".join("?" * len(kinds))
-        # within the scope folder only (no scope: an empty prefix matches every path)
-        within = "AND substr(d.path, 1, ?) = ?"
-        scoped = (len(prefix), prefix)
+        # within the scope folders only (no scope: an empty prefix matches every path)
+        within = "AND (" + " OR ".join(["substr(d.path, 1, ?) = ?"] * len(prefixes)) + ")"
+        scoped = tuple(x for prefix in prefixes for x in (len(prefix), prefix))
 
         # 1) keyword ranking (BM25)
         bm25_ids: list[int] = []
@@ -517,15 +523,28 @@ class Library:
         number = re.fullmatch(r"page (\d+)", hit["locator"] or "")
         if hit["kind"] != "pdf" or not number:
             return format_hit(self.read_chunk(chunk_id, neighbors=1), max_chars=None)
-        return self.read_file(hit["path"], int(number.group(1)) + max(page, 1) - 1, pages)
+        offset = int(number.group(1)) - 1
+        text = self.read_file(hit["path"], offset + max(page, 1), pages)
+        # The page to go on with, counted from the chunk's page like the request, so the same chunk id can go on
+        return re.sub(
+            r"(\[Read on: |Go on with )page=(\d+)(?: of \d+)?",
+            lambda m: f"{m.group(1)}chunk {chunk_id} page={int(m.group(2)) - offset}",
+            text,
+        )
 
     def read_chunk(self, chunk_id: int, neighbors: int = 1) -> dict:
+        """The chunk with `neighbors` chunks on each side; next_id is the chunk after them (None at the end)."""
         hit = self._chunk(chunk_id)
         rows = self.conn.execute(
             "SELECT text FROM chunks WHERE doc_id = ? AND ord BETWEEN ? AND ? ORDER BY ord",
             (hit["doc_id"], hit["ord"] - neighbors, hit["ord"] + neighbors),
         ).fetchall()
         hit["text"] = "\n\n".join(r["text"] for r in rows)
+        after = self.conn.execute(
+            "SELECT id FROM chunks WHERE doc_id = ? AND ord > ? ORDER BY ord LIMIT 1",
+            (hit["doc_id"], hit["ord"] + neighbors),
+        ).fetchone()
+        hit["next_id"] = after["id"] if after else None
         return hit
 
     def status(self) -> dict:
@@ -545,9 +564,10 @@ class Library:
 
 
 def display_path(path: str) -> str:
-    """Library files relative to LOCAL_AI_LIBRARY (what `read` accepts), other paths unchanged."""
+    """Library files relative to LOCAL_AI_LIBRARY with `/` (what `read` accepts, also from bash on Windows), other
+    paths unchanged."""
     try:
-        return str(Path(path).resolve().relative_to(library_dir().resolve()))
+        return Path(path).resolve().relative_to(library_dir().resolve()).as_posix()
     except ValueError:
         return path
 
@@ -569,7 +589,10 @@ def format_hit(hit: dict, max_chars: int | None = 700) -> str:
             if hit.get(key):
                 meta += f" | {key}: {hit[key]}"
         meta += "\n"
-    return f"[chunk {hit['id']}] {hit['kind']} | {hit['title']} | {hit['locator']}\n{meta}source: {source}\n{text}"
+    after = f"\n\n[Read on: chunk {hit['next_id']}]" if hit.get("next_id") and max_chars is None else ""
+    return (
+        f"[chunk {hit['id']}] {hit['kind']} | {hit['title']} | {hit['locator']}\n{meta}source: {source}\n{text}{after}"
+    )
 
 
 def search_text(
@@ -628,8 +651,8 @@ def build_server(library: Library | None = None) -> FastMCP:
         documentation archives (slower); for a known Wikipedia article use the wikipedia tool instead.
         Each hit shows a chunk id, title, page and source; read either with read_library. Authors, year, DOI and
         citekey are shown when known: copy them when you cite.
-        scope: a folder of the library, e.g. "notebooks/cosmology" (a notebook the user chose): only its files are
-        searched and sources is ignored. Empty: everything in sources.
+        scope: folders of the library separated by commas, e.g. "quantum-mechanics,cosmology": only their files
+        are searched and sources is ignored. Empty: everything in sources.
         """
         return search_text(lib, query, english_query, sources, k, scope)
 
@@ -640,7 +663,8 @@ def build_server(library: Library | None = None) -> FastMCP:
         source: a chunk id from a search hit (e.g. 123) to read that passage with the passages around it, or a
         file as shown after "source:" (e.g. "tong/cosmology.pdf") to read its pages page .. page + pages - 1.
         A chunk id of a PDF with page or pages reads that PDF from the chunk's page on (page 1 = the chunk's page,
-        page 3 = two pages further), so a passage can be read on.
+        page 3 = two pages further), so a passage can be read on. A reply that does not reach the end ends with
+        what to read next: [Read on: chunk N] or [Read on: page=P of T].
         """
         return read_text(lib, source, page, pages)
 

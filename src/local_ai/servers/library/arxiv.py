@@ -98,6 +98,8 @@ def read_pages(path, label: str, page: int, pages: int, query: str = "") -> str:
         f"\n\n[Pages {', '.join(map(str, rest))} are not shown: they did not fit into this reply. "
         f"Go on with page={rest[0]}.]"
         if rest
+        else f"\n\n[Read on: page={wanted[-1] + 1} of {total}]"
+        if wanted and not query.strip() and wanted[-1] < total
         else ""
     )
     return truncate(head + "\n\n" + "\n\n".join(shown), MAX_OUTPUT - len(more)) + more
