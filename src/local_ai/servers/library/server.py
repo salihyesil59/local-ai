@@ -45,8 +45,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import numpy as np
-
+from local_ai import load_numpy
 from local_ai.servers.common import (
     NOTEBOOKS,
     connect,
@@ -505,6 +504,7 @@ class Library:
                 (*kinds, *scoped),
             ).fetchall()
             if rows:
+                np = load_numpy()
                 matrix = np.stack([from_blob(r["embedding"]) for r in rows])
                 if matrix.shape[1] == qvec.shape[0]:
                     scores = matrix @ qvec
@@ -525,6 +525,7 @@ class Library:
         if not self._reranker_tried:
             self._reranker_tried = True
             try:
+                load_numpy()  # with one OpenBLAS thread, before sentence-transformers loads it
                 from sentence_transformers import CrossEncoder
 
                 self._reranker = CrossEncoder(model_name)

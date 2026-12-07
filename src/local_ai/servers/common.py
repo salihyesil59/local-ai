@@ -13,8 +13,12 @@ import unicodedata
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import numpy as np
+from local_ai import load_numpy
+
+if TYPE_CHECKING:
+    import numpy as np
 
 DEFAULT_BASE_URL = "http://localhost:8888/v1"  # embeddings: Unsloth Studio's usual port; LOCAL_AI_BASE_URL for others
 
@@ -211,6 +215,7 @@ class Embedder:
             self.available = False
             return None
         vectors = [item["embedding"] for item in sorted(data["data"], key=lambda d: d["index"])]
+        np = load_numpy()
         return normalize(np.asarray(vectors, dtype=np.float32))
 
 
@@ -225,6 +230,7 @@ class HashEmbedder(Embedder):
         self.available = True
 
     def embed(self, texts: list[str], query: bool = False) -> np.ndarray:
+        np = load_numpy()
         out = np.zeros((len(texts), self.dim), dtype=np.float32)
         for i, text in enumerate(texts):
             for w in re.findall(r"\w+", text.lower()):
@@ -233,6 +239,7 @@ class HashEmbedder(Embedder):
 
 
 def normalize(m: np.ndarray) -> np.ndarray:
+    np = load_numpy()
     norms = np.linalg.norm(m, axis=1, keepdims=True)
     norms[norms == 0] = 1.0
     return m / norms
@@ -268,10 +275,11 @@ def set_embedding_model(conn: sqlite3.Connection, model: str) -> None:
 
 
 def to_blob(v: np.ndarray) -> bytes:
-    return v.astype(np.float16).tobytes()
+    return v.astype(load_numpy().float16).tobytes()
 
 
 def from_blob(b: bytes) -> np.ndarray:
+    np = load_numpy()
     return np.frombuffer(b, dtype=np.float16).astype(np.float32)
 
 

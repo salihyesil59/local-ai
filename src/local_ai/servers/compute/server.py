@@ -27,6 +27,7 @@ import threading
 import time
 from pathlib import Path
 
+from local_ai import load_numpy
 from local_ai.servers.common import FastMCP, slugify, workspace_root, write_notebook
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -182,6 +183,7 @@ _ureg = None
 def _registry():
     global _ureg
     if _ureg is None:
+        load_numpy()  # pint imports numpy: load it first with one OpenBLAS thread
         import pint
 
         _ureg = pint.UnitRegistry()
@@ -190,7 +192,7 @@ def _registry():
 
 def check_units(expression: str, variables: dict[str, str], expected_unit: str = "") -> str:
     """Evaluate `expression` with each variable as 1 * its unit and report the dimensions."""
-    import numpy as np
+    np = load_numpy()
     import pint
 
     ureg = _registry()
