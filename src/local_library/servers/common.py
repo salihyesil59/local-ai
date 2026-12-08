@@ -1,4 +1,4 @@
-"""Shared helpers for the MCP servers and the command line: settings from LOCAL_LIBRARY_* environment variables,
+"""Shared helpers for the MCP server and the command line: settings from LOCAL_LIBRARY_* environment variables,
 FastMCP import compatibility, embeddings and small text utilities."""
 
 from __future__ import annotations
@@ -9,7 +9,6 @@ import os
 import re
 import sqlite3
 import sys
-import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -77,14 +76,6 @@ def zim_files() -> list[Path]:
         elif path.suffix == ".zim" and path.is_file():
             files.add(path)
     return sorted(files, key=lambda p: p.name)
-
-
-def slugify(text: str, max_len: int = 60) -> str:
-    """Turn arbitrary (also Turkish) text into a safe file/directory name."""
-    text = text.replace("ı", "i").replace("İ", "I")
-    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
-    text = re.sub(r"[^a-zA-Z0-9]+", "-", text).strip("-").lower()
-    return text[:max_len].strip("-") or "untitled"
 
 
 def _words(text: str) -> list[str]:
@@ -332,71 +323,3 @@ def to_blob(v: np.ndarray) -> bytes:
 def from_blob(b: bytes) -> np.ndarray:
     np = load_numpy()
     return np.frombuffer(b, dtype=np.float16).astype(np.float32)
-
-
-# -- Jupyter notebooks -------------------------------------------------------------
-
-
-def notebook_json(cells: list[dict], title: str = "") -> dict:
-    """Build an nbformat-v4 notebook from executed cells.
-
-    Each cell: {"code": str, "stdout": str, "results": [str], "error": str | None, "figures_png": [base64]}.
-    """
-
-    def lines(text: str) -> list[str]:
-        return text.splitlines(keepends=True)
-
-    nb_cells = []
-    if title:
-        nb_cells.append({"cell_type": "markdown", "metadata": {}, "source": lines(f"# {title}\n")})
-    for count, cell in enumerate(cells, 1):
-        outputs = []
-        if cell.get("stdout"):
-            outputs.append({"output_type": "stream", "name": "stdout", "text": lines(cell["stdout"])})
-        for result in cell.get("results", []):
-            outputs.append(
-                {
-                    "output_type": "execute_result",
-                    "execution_count": count,
-                    "metadata": {},
-                    "data": {"text/plain": lines(result)},
-                }
-            )
-        for png in cell.get("figures_png", []):
-            outputs.append({"output_type": "display_data", "metadata": {}, "data": {"image/png": png}})
-        if cell.get("error"):
-            outputs.append(
-                {
-                    "output_type": "error",
-                    "ename": "Error",
-                    "evalue": cell["error"].splitlines()[-1] if cell["error"] else "",
-                    "traceback": cell["error"].splitlines(),
-                }
-            )
-        nb_cells.append(
-            {
-                "cell_type": "code",
-                "execution_count": count,
-                "metadata": {},
-                "source": lines(cell["code"]),
-                "outputs": outputs,
-            }
-        )
-    return {
-        "cells": nb_cells,
-        "metadata": {
-            "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
-            "language_info": {"name": "python"},
-        },
-        "nbformat": 4,
-        "nbformat_minor": 5,
-    }
-
-
-def write_notebook(path: Path, cells: list[dict], title: str = "") -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    nb = notebook_json(cells, title)
-    for i, cell in enumerate(nb["cells"]):
-        cell["id"] = f"cell-{i}"
-    path.write_text(json.dumps(nb, ensure_ascii=False, indent=1), encoding="utf-8")
-    return path

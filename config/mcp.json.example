@@ -8,12 +8,6 @@
         "LOCAL_LIBRARY_EMBED_BACKEND": "none"
       }
     },
-    "compute": {
-      "command": "C:\\Users\\salih\\Github\\ai\\local-library\\.venv\\Scripts\\local-library-compute.exe"
-    },
-    "documents": {
-      "command": "C:\\Users\\salih\\Github\\ai\\local-library\\.venv\\Scripts\\local-library-documents.exe"
-    },
     "web": {
       "command": "C:\\Users\\salih\\AppData\\Local\\Programs\\Python\\Python313\\Scripts\\uvx.exe",
       "args": [

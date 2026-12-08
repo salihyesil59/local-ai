@@ -7,9 +7,6 @@
         "LOCAL_LIBRARY_ZIM_DIR": "/home/you/wiki-zim",
         "LOCAL_LIBRARY_EMBED_BACKEND": "none"
       }
-    },
-    "compute": {
-      "command": "/home/you/code/local-library/.venv/bin/local-library-compute"
     }
   }
 }

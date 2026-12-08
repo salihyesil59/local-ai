@@ -12,16 +12,13 @@ dependencies = [
 
 [project.optional-dependencies]
 library = ["pymupdf>=1.24", "libzim>=3.10"]
-compute = ["scipy>=1.10", "sympy>=1.12", "pint>=0.23", "matplotlib>=3.7", "jupyter_client>=8", "ipykernel>=6"]
 rerank = ["sentence-transformers>=3"]
-all = ["local-library[library,compute]"]
+all = ["local-library[library]"]
 dev = ["local-library[all]", "pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
 local-library = "local_library.cli:cli"
 local-library-mcp = "local_library.servers.library.server:main"
-local-library-compute = "local_library.servers.compute.server:main"
-local-library-documents = "local_library.servers.documents.server:main"
 
 [build-system]
 requires = ["setuptools>=68"]

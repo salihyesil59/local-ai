@@ -3,7 +3,7 @@
 An offline library for local AI models and coding agents. It searches your own books, papers and notes on any
 subject (PDF, .md, .txt), offline Wikipedia and offline programming documentation, without internet, and it can
 search the web when you need something newer. Use it from the command line, as skills of a coding agent such as
-[pi](https://github.com/badlogic/pi-mono) or Claude Code (`local-library skills install`), or as MCP tool servers in any
+[pi](https://github.com/badlogic/pi-mono) or Claude Code (`local-library skills install`), or as an MCP server in any
 MCP client.
 
 ## Command line
@@ -77,16 +77,12 @@ and what `--scope` and `--lib` take. Run `local-library skills install` again af
 local-library; it replaces the earlier copies. The skill texts are in
 [src/local_library/agent_skills/](src/local_library/agent_skills/).
 
-## MCP servers
+## MCP server
 
-| Command | Server | Tools | For |
-|---|---|---|---|
-| `local-library-mcp` | `library` | `search_library`, `read_library`, `wikipedia`, `docs`, `search_arxiv`, `read_arxiv`, `read_pdf` | Your library, offline Wikipedia & docs, arXiv |
-| `local-library-compute` | `compute` | `python` (persistent kernel), `check_units`, `solve`, `reset`, `export_notebook` | Calculations you can verify |
-| `local-library-documents` | `documents` | `make_pdf`, `make_docx` | An answer as a PDF or Word file |
-
+For MCP clients without a shell, `local-library-mcp` (the `library` server) offers the same search and reading as
+tools: `search_library`, `read_library`, `wikipedia`, `docs`, `search_arxiv`, `read_arxiv`, `read_pdf`.
 [config/mcp.json.example](config/mcp.json.example) (Linux:
-[config/mcp.linux.json.example](config/mcp.linux.json.example)) lists them for an MCP client; change the paths if
+[config/mcp.linux.json.example](config/mcp.linux.json.example)) lists it for an MCP client; change the paths if
 your folders differ. Details: [docs/servers.md](docs/servers.md).
 
 ## Setup (Windows)
@@ -130,8 +126,8 @@ else is the same as on Windows.
 
 ## Configuration
 
-The command line and the servers read the same environment variables (set them in your environment, or in
-`mcp.json` → `env` for the servers). `%USERPROFILE%` is `C:\Users\<you>` on Windows; on Linux the defaults are
+The command line and the MCP server read the same environment variables (set them in your environment, or in
+`mcp.json` → `env` for the server). `%USERPROFILE%` is `C:\Users\<you>` on Windows; on Linux the defaults are
 under `~`.
 
 | Variable | Default | Used for |
@@ -156,14 +152,6 @@ cache\arxiv\            downloaded arXiv PDFs
 arxiv\metadata.jsonl    harvested arXiv metadata
 ```
 
-The `compute` and `documents` servers write their files (figures, notebooks, PDFs, Word files) into the folder
-they run in, that is the project folder of the agent that started them.
-
-## Security
-
-`compute`'s `python` executes model-written code on your machine; there is no sandbox. Switch `compute` on only
-when you need it.
-
 ## Development
 
 ```powershell
@@ -182,9 +170,9 @@ src/local_library/
   web.py            web search and page reading (local-library web)
   agent_skills/     the SKILL.md files that local-library skills install writes
   data.py           ZIM and arXiv downloads (local-library data)
-  servers/          MCP servers: library (+ zim, arxiv, importers), compute, documents;
+  servers/          the library MCP server (+ zim, arxiv, importers);
                     common.py (settings, embeddings), bibtex.py
 config/             mcp.json templates (Windows, Linux)
-docs/               servers, offline data
+docs/               MCP server, offline data
 tests/              pytest suite
 ```

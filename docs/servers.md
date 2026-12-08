@@ -1,8 +1,8 @@
-# MCP servers
+# MCP server
 
-All servers are stdio MCP servers installed as commands: `local-library-mcp` (the `library` server),
-`local-library-compute` and `local-library-documents`, in `.venv\Scripts\` on Windows and `.venv/bin/` on Linux.
-They read the `LOCAL_LIBRARY_*` variables listed in the [README](../README.md#configuration). The `library` tools
+The `library` server is a stdio MCP server installed as the command `local-library-mcp`, in `.venv\Scripts\` on
+Windows and `.venv/bin/` on Linux. It is for MCP clients without a shell; an agent with a bash tool can use the
+command line and its skills instead. It reads the `LOCAL_LIBRARY_*` variables listed in the [README](../README.md#configuration). The `library` tools
 are also on the command line (`local-library search`, `read`, `wiki`, `docs`; see the README). Each job is done by exactly one tool:
 
 | Job | Tool |
@@ -12,8 +12,6 @@ are also on the command line (`local-library search`, `read`, `wiki`, `docs`; se
 | a Wikipedia article or section | `library` → `wikipedia` |
 | programming documentation | `library` → `docs` |
 | arXiv online | `library` → `search_arxiv`, `read_arxiv` |
-| calculations, units, algebra | `compute` → `python`, `check_units`, `solve` |
-| a PDF or Word file from Markdown | `documents` → `make_pdf`, `make_docx` |
 
 ## library
 
@@ -91,31 +89,3 @@ expects a task instruction before queries; the servers add one automatically for
 **Where the embeddings come from.** `POST /embeddings` of `LOCAL_LIBRARY_EMBED_BASE_URL`, else `LOCAL_LIBRARY_BASE_URL`,
 with `LOCAL_LIBRARY_API_KEY` as the bearer token, for the model `LOCAL_LIBRARY_EMBED_MODEL` (default `default`, the embedding
 model Unsloth Studio is set up with).
-
-## compute
-
-[`src/local_library/servers/compute/server.py`](../src/local_library/servers/compute/server.py): reasoning you can check.
-
-| Tool | Purpose |
-|---|---|
-| `python` | persistent Jupyter kernel: variables survive between calls; `np`, `scipy`, `sp` (sympy), `ureg` / `Q_` (pint) and `plt` preloaded; figures saved to `figures\` in the server's working folder. In the tools eval Python lifted GPQA physics from 55% to 79% |
-| `check_units` | dimensional analysis: `check_units("G*M/r**2", {"G": "m^3/(kg*s^2)", "M": "kg", "r": "m"}, "m/s^2")` → OK / MISMATCH |
-| `solve` | symbolic solving with sympy, returns plain text + LaTeX |
-| `reset` | restart the kernel |
-| `export_notebook` | save the cells run since the last reset as a Jupyter notebook (`.ipynb`) |
-
-Code runs as your user in the folder the server was started in (the agent's project folder); it is not a
-sandbox.
-
-
-## documents
-
-[`src/local_library/servers/documents/server.py`](../src/local_library/servers/documents/server.py): an answer as a file.
-
-| Tool | Purpose |
-|---|---|
-| `make_pdf` | Markdown (headings, tables, code, LaTeX formulas) as a PDF in the server's working folder; `also_docx` adds a Word copy |
-| `make_docx` | the same as a Word file; formulas become Word equations |
-
-Needs [pandoc](https://pandoc.org) (`winget install JohnMacFarlane.Pandoc`), and for PDF a LaTeX engine (xelatex,
-lualatex, pdflatex or tectonic).
