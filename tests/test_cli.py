@@ -122,8 +122,11 @@ def test_skills_install_fills_in_the_command_and_the_library(library, tmp_path, 
     for name in ("local-library", "web-search"):
         text = (tmp_path / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
         assert text.startswith(f"---\nname: {name}\n") and f"L={command}\n" in text and "<local-library>" not in text
+        # an unquoted YAML value must not hold ": ", or agents (pi) cannot read the description
+        description = text.split("\n")[2].removeprefix("description: ")
+        assert description and ": " not in description
     library_skill = (tmp_path / "skills" / "local-library" / "SKILL.md").read_text(encoding="utf-8")
-    assert "(folders: cooking, physics)" in library_skill and "docs (see list)" in library_skill
+    assert "(for `--scope`): cooking, physics." in library_skill and "(for `--lib`): see list." in library_skill
 
 
 def test_skills_install_quotes_a_command_with_a_space(library, tmp_path, capsys, monkeypatch):

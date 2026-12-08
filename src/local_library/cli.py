@@ -113,7 +113,7 @@ def cmd_skills(a: argparse.Namespace) -> int:
     _, folders, _, docs = _offline()
     fill = {
         "<local-library>": command,
-        "<library-folders>": f"folders: {', '.join(folders)}" if folders else "its folders: see list",
+        "<library-folders>": ", ".join(folders) if folders else "see list",
         "<docs>": ", ".join(docs) if docs else "see list",
     }
     for skill in sorted(p for p in SKILLS.iterdir() if (p / "SKILL.md").is_file()):

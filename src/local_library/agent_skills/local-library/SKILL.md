@@ -1,12 +1,15 @@
 ---
 name: local-library
-description: Search and read the user's offline library without internet - their own books, papers and notes (<library-folders>), offline Wikipedia and offline programming docs (<docs>). Use before answering from memory on these subjects, and for exact API details.
+description: Search and read the user's offline library - their books, papers and notes, offline Wikipedia and programming docs. Use before answering from memory on these subjects, and for exact API details.
 ---
 
 # Offline library
 
 Run with the bash tool. Everything is local (only `wiki` falls back to the online Wikipedia when the offline archive
 has no match).
+
+Library folders (for `--scope`): <library-folders>.
+Offline programming docs (for `--lib`): <docs>.
 
 ```bash
 L=<local-library>
