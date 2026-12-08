@@ -71,9 +71,9 @@ local-library skills install --agent claude  # into ~/.claude/skills
 local-library skills install --dir <folder>  # any other skill folder
 ```
 
-The installed `SKILL.md` files call this installation's `local-library` by its full path, and the description of
-`local-library` names the folders of your library and the offline docs, so the agent knows which questions it
-can answer from them. Run `local-library skills install` again after adding folders or docs, and after an update of
+The installed `SKILL.md` files call this installation's `local-library` by its full path, and the `local-library` skill
+names the folders of your library and the offline docs, so the agent knows which questions it can answer from them
+and what `--scope` and `--lib` take. Run `local-library skills install` again after adding folders or docs, and after an update of
 local-library; it replaces the earlier copies. The skill texts are in
 [src/local_library/agent_skills/](src/local_library/agent_skills/).
 
