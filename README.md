@@ -22,6 +22,7 @@ local-library wiki "Türev" --lang tr                       # any Wikipedia lang
 local-library docs "pathlib.Path.glob" --lib python
 local-library index                                         # index the library now (--help for Zotero, BibTeX, arXiv)
 local-library data status                                   # download / update ZIM archives and arXiv data (online)
+local-library data update --check                           # what has newer releases; without --check, download them
 local-library web search "python 3.15 release notes"        # search the web (online, DuckDuckGo, no API key)
 local-library web fetch https://docs.python.org/3.15/whatsnew/3.15.html --find "PEP 798"
 local-library skills install                                # install the agent skills (see below)

@@ -2,10 +2,11 @@
 
 local-library data zim search <query> [--lang eng]
 local-library data zim download <name|url> [--dest DIR]
-local-library data zim update [--dest DIR] [--keep-old]
+local-library data zim update [--dest DIR] [--keep-old] [--check]
 local-library data arxiv harvest --set <set> [--from YYYY-MM-DD]
 local-library data arxiv pdfs <id> [<id> ...] [--dest DIR]
 local-library data status
+local-library data update [--dest DIR] [--keep-old] [--check]   everything above that has newer releases
 """
 
 from __future__ import annotations
@@ -188,20 +189,76 @@ def newer_release(z: dict) -> dict | None:
     return max(candidates, key=lambda c: c[0])[1] if candidates else None
 
 
-def zim_update(folder: Path, keep_old: bool = False, quiet: bool = False) -> list[str]:
+def catalog_book(name: str) -> dict | None:
+    """The catalog entry for a ZIM file name (wikipedia_en_physics_nopic_2026-07.zim) or a book name
+    (wikipedia_en_physics_nopic: its newest release); needs the internet."""
+    m = ZIM_NAME_RE.match(name)
+    matches = [
+        b
+        for b in zim_catalog(name=m["prefix"].rsplit("_", 1)[0] if m else name, limit=200)
+        if b["file"] == name or b["name"] == name
+    ]
+    return max(matches, key=lambda b: b["file"]) if matches else None
+
+
+# Errors that stop one archive's update but not the others'.
+UPDATE_ERRORS = (urllib.error.URLError, TimeoutError, ConnectionError, RuntimeError, OSError, ET.ParseError)
+
+
+def zim_update(folder: Path, keep_old: bool = False, quiet: bool = False, check: bool = False) -> list[str]:
+    """Replace each ZIM in folder with its newest release in the Kiwix catalog. An archive another downloader left
+    unfinished (a .aria2 file next to it) is downloaded again, and an interrupted download of ours (.zim.part)
+    is resumed. With check, only report what would be downloaded. A failure is reported and the next archive
+    goes on; its message starts with "failed:"."""
     messages = []
+    for part in sorted(folder.glob("*.zim.part")):
+        name = part.name.removesuffix(".part")
+        if (folder / name).exists():
+            continue  # an unfinished copy: handled with the archives below, and download() resumes the part
+        try:
+            book = catalog_book(name)
+            if book is None:
+                messages.append(f"skip {part.name}: {name} is no longer in the catalog")
+            elif check:
+                messages.append(f"would resume: {name} ({_human(part.stat().st_size)} of {_human(book['size'])})")
+            else:
+                download(book["url"], folder / name, quiet)
+                messages.append(f"resumed: {name}")
+        except UPDATE_ERRORS as error:
+            messages.append(f"failed: {name}: {error}")
     for z in local_zims(folder):
+        name = z["path"].name
         if not z["date"]:
-            messages.append(f"skip {z['path'].name}: no date in file name")
+            messages.append(f"skip {name}: no date in file name")
             continue
-        newest = newer_release(z)
-        if newest is None:
-            messages.append(f"up to date: {z['path'].name}")
-            continue
-        new_path = download(newest["url"], folder / newest["file"], quiet)
-        messages.append(f"updated: {z['path'].name} -> {new_path.name}")
-        if not keep_old:
-            z["path"].unlink()
+        aria2 = z["path"].with_name(name + ".aria2")
+        try:
+            newest = newer_release(z)
+            if newest is None and aria2.exists():  # unfinished: the same release again
+                newest = catalog_book(name)
+                if newest is None:
+                    messages.append(f"failed: {name}: unfinished download, and the release is no longer listed")
+                    continue
+            if newest is None:
+                messages.append(f"up to date: {name}")
+                continue
+            if check:
+                what = "unfinished, download again" if newest["file"] == name else f"-> {newest['file']}"
+                messages.append(f"would update: {name} {what} ({_human(newest['size'])})")
+                continue
+            new_path = download(newest["url"], folder / newest["file"], quiet)
+            aria2.unlink(missing_ok=True)
+            if new_path.name == name:
+                messages.append(f"downloaded again: {name} (was unfinished)")
+                continue
+            messages.append(f"updated: {name} -> {new_path.name}")
+            if not keep_old:
+                try:
+                    z["path"].unlink()
+                except PermissionError:
+                    messages.append(f"note: {name} is in use (an MCP server?); delete it after closing the client")
+        except UPDATE_ERRORS as error:
+            messages.append(f"failed: {name}: {error}")
     return messages
 
 
@@ -305,6 +362,41 @@ def arxiv_pdfs(ids: list[str], dest: Path, delay: float = 3.0, quiet: bool = Fal
 # -- status / CLI ------------------------------------------------------------------
 
 
+def update_all(zim_dir: Path, keep_old: bool = False, check: bool = False, quiet: bool = False) -> list[str]:
+    """Bring everything that has newer releases up to date: the ZIM archives (zim_update) and the arXiv sets
+    harvested before (incrementally, then their abstracts are indexed again). The library's own files need no
+    download; the index catches up with them before each search."""
+    lines = [f"ZIM archives ({zim_dir}):"]
+    if zim_dir.is_dir():
+        lines += [f"  {m}" for m in zim_update(zim_dir, keep_old, quiet, check)]
+    else:
+        lines.append("  none (local-library data zim download ...)")
+    meta = data_dir() / "arxiv" / "metadata.jsonl"
+    state_path = meta.with_suffix(".state.json")
+    state = json.loads(state_path.read_text()) if state_path.exists() else {}
+    lines.append("arXiv metadata:")
+    if not state:
+        lines.append("  none harvested (local-library data arxiv harvest --set ...)")
+    new = 0
+    for set_spec, since in state.items():
+        if check:
+            lines.append(f"  would harvest {set_spec} since {since}")
+            continue
+        try:
+            stats = arxiv_harvest(meta, set_spec, quiet=quiet)
+        except UPDATE_ERRORS as error:
+            lines.append(f"  failed: {set_spec}: {error}")
+            continue
+        new += stats["new"]
+        lines.append(f"  {set_spec}: {stats['new']} new papers ({stats['total']} in all)")
+    if new:
+        from local_library.servers.library.server import index_main
+
+        index_main(["--arxiv", str(meta)])
+        lines.append(f"  indexed the abstracts of {meta}")
+    return lines
+
+
 def status(zim_dir: Path) -> str:
     lines = [f"ZIM folder: {zim_dir}"]
     today = datetime.now(timezone.utc).date()
@@ -342,6 +434,7 @@ def main(argv: list[str]) -> int:
     u = zim.add_parser("update", help="replace local ZIMs with newer releases")
     u.add_argument("--dest", type=Path)
     u.add_argument("--keep-old", action="store_true")
+    u.add_argument("--check", action="store_true", help="only show what would be downloaded")
 
     ax = sub.add_parser("arxiv").add_subparsers(dest="cmd", required=True)
     h = ax.add_parser("harvest", help="harvest arXiv metadata (OAI-PMH) into JSONL")
@@ -357,30 +450,35 @@ def main(argv: list[str]) -> int:
     st = sub.add_parser("status")
     st.add_argument("--dest", type=Path)
 
+    up = sub.add_parser("update", help="update the ZIM archives and the harvested arXiv sets")
+    up.add_argument("--dest", type=Path, help="ZIM folder (default: the first in LOCAL_LIBRARY_ZIM_DIR)")
+    up.add_argument("--keep-old", action="store_true", help="keep the older ZIM releases")
+    up.add_argument("--check", action="store_true", help="only show what would be downloaded")
+
     args = p.parse_args(argv)
     if args.area == "status":
         print(status((args.dest or default_zim_dir()).expanduser()))
     elif args.area == "zim" and args.cmd == "search":
         for b in zim_catalog(args.query, args.lang, limit=args.limit):
             print(f"{b['file']:<55} {_human(b['size']):>10}  {b['updated'][:10]}  {b['title']}")
+    elif args.area == "update":
+        lines = update_all((args.dest or default_zim_dir()).expanduser(), args.keep_old, args.check)
+        print("\n".join(lines))
+        return 1 if any(line.lstrip().startswith("failed:") for line in lines) else 0
     elif args.area == "zim" and args.cmd == "download":
         dest_dir = (args.dest or default_zim_dir()).expanduser()
         url = args.name
         if not url.startswith(("http://", "https://")):
-            m = ZIM_NAME_RE.match(args.name)
-            matches = [
-                b
-                for b in zim_catalog(name=m["prefix"].rsplit("_", 1)[0] if m else args.name, limit=200)
-                if b["file"] == args.name or b["name"] == args.name
-            ]
-            if not matches:
+            book = catalog_book(args.name)
+            if book is None:
                 print(f"Not found in catalog: {args.name} (try: local-library data zim search ...)", file=sys.stderr)
                 return 1
-            url = max(matches, key=lambda b: b["file"])["url"]
+            url = book["url"]
         print(download(url, dest_dir / url.rsplit("/", 1)[-1]))
     elif args.area == "zim" and args.cmd == "update":
-        for line in zim_update((args.dest or default_zim_dir()).expanduser(), args.keep_old):
-            print(line)
+        lines = zim_update((args.dest or default_zim_dir()).expanduser(), args.keep_old, check=args.check)
+        print("\n".join(lines))
+        return 1 if any(line.startswith("failed:") for line in lines) else 0
     elif args.area == "arxiv" and args.cmd == "harvest":
         out = (args.out or data_dir() / "arxiv" / "metadata.jsonl").expanduser()
         print(arxiv_harvest(out, args.set, args.since, args.delay))

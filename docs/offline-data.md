@@ -52,12 +52,30 @@ local-library data arxiv harvest --set physics        # your subject's OAI set (
                                                  # first run of a big set takes hours
 local-library data arxiv pdfs 2401.00001 hep-th/9901001 --dest $HOME\papers\arxiv
 local-library data status
+local-library data update --check                     # what would be downloaded, without downloading
+local-library data update                             # all of the above that has newer releases
 ```
 
 On Linux: `export LOCAL_LIBRARY_ZIM_DIR=~/wiki-zim` and `--dest ~/papers/arxiv`.
 
 ZIM downloads go to the first folder in `LOCAL_LIBRARY_ZIM_DIR` unless `--dest` is given. They resume after
 interruptions and are checked against Kiwix's SHA-256 files.
+
+`data update` updates everything that has newer releases in one run:
+
+- each ZIM archive is replaced by its newest release in the Kiwix catalog (`--keep-old` keeps the old file);
+- an archive that another downloader (aria2) left unfinished, with a `.aria2` file next to it, is downloaded
+  again, and an interrupted download of ours (`.zim.part`) is resumed;
+- every arXiv set harvested before is harvested again from its last date, and new abstracts are indexed.
+
+A failure in one archive is reported with `failed:` and the others go on; the command then exits with code 1.
+On Windows an archive an MCP server has open cannot be deleted: the new release is kept and the old file is
+named, to be deleted after closing the client. The library's own files need no download; the index catches up
+with them before each search. To run the update every month, a scheduled task will do, for example:
+
+```powershell
+schtasks /Create /SC MONTHLY /D 1 /ST 10:00 /TN "local-library update" /TR "$((Get-Command local-library).Source) data update"
+```
 
 The arXiv harvester follows arXiv's rules for bulk access: one request every few seconds, and it honours
 Retry-After. Afterwards, run `local-library index` on the new PDFs and metadata for the `library` server.

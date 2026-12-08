@@ -135,6 +135,69 @@ def test_zim_update_replaces_old_release(server, tmp_path):
     assert data.zim_update(folder, quiet=True) == ["up to date: wikipedia_en_physics_mini_2025-06.zim"]
 
 
+def test_zim_update_finishes_unfinished_downloads(server, tmp_path):
+    folder = tmp_path / "zim"
+    folder.mkdir()
+    newest = "wikipedia_en_physics_mini_2025-06.zim"
+    (folder / newest).write_bytes(b"broken")  # another downloader stopped half way
+    (folder / (newest + ".aria2")).write_bytes(b"x")
+    assert data.zim_update(folder, quiet=True, check=True) == [
+        f"would update: {newest} unfinished, download again ({data._human(len(ZIM_V2))})"
+    ]
+    assert data.zim_update(folder, quiet=True) == [f"downloaded again: {newest} (was unfinished)"]
+    assert [p.name for p in folder.iterdir()] == [newest] and (folder / newest).read_bytes() == ZIM_V2
+
+    (folder / newest).unlink()
+    (folder / (newest + ".part")).write_bytes(ZIM_V2[:1000])  # our own download, interrupted
+    assert data.zim_update(folder, quiet=True) == [f"resumed: {newest}", f"up to date: {newest}"]
+    assert (folder / newest).read_bytes() == ZIM_V2
+
+
+def test_zim_update_check_and_failures(server, tmp_path, monkeypatch):
+    folder = tmp_path / "zim"
+    folder.mkdir()
+    (folder / "wikipedia_en_physics_mini_2024-01.zim").write_bytes(ZIM_V1)
+    (folder / "wikipedia_en_chemistry_mini_2024-01.zim").write_bytes(ZIM_V1)
+    calls = len(Handler.calls)
+    assert data.zim_update(folder, quiet=True, check=True) == [
+        "up to date: wikipedia_en_chemistry_mini_2024-01.zim",
+        "would update: wikipedia_en_physics_mini_2024-01.zim -> wikipedia_en_physics_mini_2025-06.zim"
+        f" ({data._human(len(ZIM_V2))})",
+    ]
+    assert not any(c.startswith("/zim/") for c in Handler.calls[calls:])  # nothing downloaded
+
+    real = data.newer_release
+
+    def offline_for_chemistry(z):
+        if "chemistry" in z["prefix"]:
+            raise data.urllib.error.URLError("no route")
+        return real(z)
+
+    monkeypatch.setattr(data, "newer_release", offline_for_chemistry)
+    messages = data.zim_update(folder, quiet=True)
+    assert messages[0] == "failed: wikipedia_en_chemistry_mini_2024-01.zim: <urlopen error no route>"
+    assert messages[1].startswith("updated: wikipedia_en_physics_mini_2024-01.zim")  # the others go on
+
+
+def test_update_all_harvests_known_sets_and_indexes(server, tmp_path, monkeypatch):
+    from local_library.servers.library import server as library_server
+
+    indexed = []
+    monkeypatch.setattr(library_server, "index_main", lambda argv: indexed.append(argv))
+    monkeypatch.setattr(data, "data_dir", lambda: tmp_path / "data")
+    assert data.update_all(tmp_path / "nozim", quiet=True)[-1] == (
+        "  none harvested (local-library data arxiv harvest --set ...)"
+    )
+    meta = tmp_path / "data" / "arxiv" / "metadata.jsonl"
+    meta.parent.mkdir(parents=True)
+    meta.with_suffix(".state.json").write_text(json.dumps({"physics": "2024-01-01"}))
+    assert data.update_all(tmp_path / "nozim", check=True, quiet=True)[-1] == "  would harvest physics since 2024-01-01"
+    lines = data.update_all(tmp_path / "nozim", quiet=True)
+    assert "  physics: 2 new papers (2 in all)" in lines and indexed == [["--arxiv", str(meta)]]
+    data.update_all(tmp_path / "nozim", quiet=True)
+    assert len(indexed) == 1  # nothing new, nothing to index
+
+
 def test_arxiv_harvest_pages_retry_and_incremental(server, tmp_path):
     out = tmp_path / "meta.jsonl"
     Handler.fail_once.add("oai")  # one 503 with Retry-After
