@@ -3,7 +3,7 @@
 import pytest
 from libzim.reader import Archive
 
-from local_ai.servers.library import zim
+from local_library.servers.library import zim
 from test_library import make_zim
 
 
@@ -61,6 +61,18 @@ def test_a_broken_or_unfinished_archive_is_skipped(tmp_path, monkeypatch):
     (tmp_path / "wikipedia_en_broken_2026-01.zim").write_bytes(b"not a zim")
     make_zim(tmp_path / "wikipedia_en_partial_2026-01.zim")
     (tmp_path / "wikipedia_en_partial_2026-01.zim.aria2").write_bytes(b"")
-    monkeypatch.setenv("LOCAL_AI_ZIM_DIR", str(tmp_path))
+    monkeypatch.setenv("LOCAL_LIBRARY_ZIM_DIR", str(tmp_path))
     monkeypatch.setattr(zim, "_archives", None)
     assert [name for name, _, _ in zim.archives()] == ["wikipedia_en_test_2026-01"]
+
+
+def test_any_wikipedia_language_finds_its_archive(monkeypatch):
+    loaded = [
+        ("wikipedia_de_all_2026-01", ["deu"], "de"),
+        ("wikipedia_eo_all_2026-01", [""], "eo"),  # no Language metadata: the file name says it
+        ("devdocs_en_python_2026-01", ["eng"], "docs"),
+    ]
+    monkeypatch.setattr(zim, "_archives", loaded)
+    assert [a for _, a in zim.local_zims("de")] == ["de"]
+    assert [a for _, a in zim.local_zims("eo")] == ["eo"]
+    assert zim.local_zims("en") == []

@@ -1,11 +1,11 @@
-"""The command line (local-ai search / read / wiki / docs / list) over a small library of its own."""
+"""The command line (local-library search / read / wiki / docs / list) over a small library of its own."""
 
 import subprocess
 import sys
 
 import pytest
 
-from local_ai import cli
+from local_library import cli
 
 PLANCK = "Planck's law describes black-body radiation. The spectral radiance depends on temperature and frequency."
 NOETHER = "Noether's theorem: every continuous symmetry of the action has a conserved quantity."
@@ -17,10 +17,9 @@ def library(tmp_path, monkeypatch):
     (lib / "physics").mkdir(parents=True)
     (lib / "physics" / "planck.md").write_text(PLANCK, encoding="utf-8")
     (lib / "noether.txt").write_text(NOETHER, encoding="utf-8")
-    monkeypatch.setenv("LOCAL_AI_WORKSPACE", str(tmp_path / "workspace"))
-    monkeypatch.setenv("LOCAL_AI_LIBRARY", str(lib))
-    monkeypatch.setenv("LOCAL_AI_ZIM_DIR", "")
-    monkeypatch.setenv("LOCAL_AI_EMBED_BACKEND", "none")
+    monkeypatch.setenv("LOCAL_LIBRARY_DIR", str(lib))
+    monkeypatch.setenv("LOCAL_LIBRARY_ZIM_DIR", "")
+    monkeypatch.setenv("LOCAL_LIBRARY_EMBED_BACKEND", "none")
     return lib
 
 
@@ -83,6 +82,16 @@ def test_list_names_the_library_folders_and_no_archives(library, capsys):
     assert "physics" in out and "Offline Wikipedia: none" in out and "Offline docs (for --lib): none" in out
 
 
+def test_the_index_lives_in_a_hidden_folder_of_the_library_that_is_not_indexed(library, capsys):
+    run(capsys, "search", "black-body")
+    assert (library / ".local-library" / "library.sqlite").is_file()
+    (library / ".local-library" / "stray.md").write_text("Zzzqqq inside the data folder.", encoding="utf-8")
+    _, out = run(capsys, "search", "zzzqqq")
+    assert "No matches" in out
+    _, out = run(capsys, "list")
+    assert ".local-library" not in out
+
+
 def test_docs_without_archives_says_so(library, capsys):
     _, out = run(capsys, "docs", "pathlib.Path.glob")
     assert "No offline documentation installed" in out
@@ -91,15 +100,34 @@ def test_docs_without_archives_says_so(library, capsys):
 def test_the_command_line_does_not_load_mcp(library):
     """mcp takes most of a search's start-up time and only the MCP servers need it."""
     code = (
-        "import sys; from local_ai import cli; cli.main(['search', 'Planck']); "
+        "import sys; from local_library import cli; cli.main(['search', 'Planck']); "
         "sys.exit(1 if 'mcp' in sys.modules else 0)"
     )
     assert subprocess.run([sys.executable, "-c", code], capture_output=True).returncode == 0
 
 
 def test_the_mcp_server_still_offers_both_tools(library):
-    from local_ai.servers.library.server import build_server
+    from local_library.servers.library.server import build_server
 
     server = build_server()
     names = {tool.name for tool in server._tool_manager.list_tools()}
     assert {"search_library", "read_library", "wikipedia", "docs"} <= names
+
+
+def test_skills_install_fills_in_the_command_and_the_library(library, tmp_path, capsys):
+    (library / "cooking").mkdir()
+    code, out = run(capsys, "skills", "install", "--dir", str(tmp_path / "skills"))
+    assert code == 0
+    command = cli.local_library_command()
+    for name in ("local-library", "web-search"):
+        text = (tmp_path / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+        assert text.startswith(f"---\nname: {name}\n") and f"L={command}\n" in text and "<local-library>" not in text
+    library_skill = (tmp_path / "skills" / "local-library" / "SKILL.md").read_text(encoding="utf-8")
+    assert "(folders: cooking, physics)" in library_skill and "docs (see list)" in library_skill
+
+
+def test_skills_install_quotes_a_command_with_a_space(library, tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "local_library_command", lambda: "C:/Users/First Last/local-library.exe")
+    run(capsys, "skills", "install", "--dir", str(tmp_path / "skills"))
+    text = (tmp_path / "skills" / "local-library" / "SKILL.md").read_text(encoding="utf-8")
+    assert 'L="C:/Users/First Last/local-library.exe"\n' in text and '"$L" search ' in text and "\n$L " not in text

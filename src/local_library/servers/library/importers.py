@@ -12,7 +12,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-from local_ai.servers.bibtex import clean_latex, make_key, parse_bibtex, pdf_paths_from_file_field, split_authors
+from local_library.servers.bibtex import clean_latex, make_key, parse_bibtex, pdf_paths_from_file_field, split_authors
 
 
 def _year(text: str | None) -> str:
@@ -129,7 +129,7 @@ def _zotero_records(conn: sqlite3.Connection, data_dir: Path) -> list[dict]:
 
 
 def from_arxiv_jsonl(path: str | Path, categories: list[str] | None = None, since: str = "") -> list[dict]:
-    """Records from an arXiv metadata JSONL (as written by `local-ai data arxiv harvest`, or the
+    """Records from an arXiv metadata JSONL (as written by `local-library data arxiv harvest`, or the
     Kaggle arXiv snapshot format)."""
     records = []
     with Path(path).expanduser().open(encoding="utf-8") as f:

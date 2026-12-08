@@ -1,4 +1,4 @@
-"""Shared helpers for the MCP servers and the command line: settings from LOCAL_AI_* environment variables,
+"""Shared helpers for the MCP servers and the command line: settings from LOCAL_LIBRARY_* environment variables,
 FastMCP import compatibility, embeddings and small text utilities."""
 
 from __future__ import annotations
@@ -13,12 +13,13 @@ import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from local_ai import load_numpy
+from local_library import load_numpy
 
 if TYPE_CHECKING:
     import numpy as np
 
-DEFAULT_BASE_URL = "http://localhost:8888/v1"  # embeddings: Unsloth Studio's usual port; LOCAL_AI_BASE_URL for others
+# Embeddings: Unsloth Studio's usual port; LOCAL_LIBRARY_BASE_URL for others.
+DEFAULT_BASE_URL = "http://localhost:8888/v1"
 
 
 def __getattr__(name: str):
@@ -33,34 +34,35 @@ def __getattr__(name: str):
     return FastMCP
 
 
-def workspace_root() -> Path:
-    """LOCAL_AI_WORKSPACE (default ~/local-ai-workspace): notes, reports, indexes, memory and caches."""
-    root = Path(os.environ.get("LOCAL_AI_WORKSPACE") or "~/local-ai-workspace").expanduser().resolve()
+def library_dir() -> Path:
+    """LOCAL_LIBRARY_DIR (default ~/local-library): the user's own PDF / .md / .txt files, in folders of their
+    choosing. Its folder notebooks/ holds one folder per notebook."""
+    return Path(os.environ.get("LOCAL_LIBRARY_DIR") or "~/local-library").expanduser()
+
+
+DATA_FOLDER = ".local-library"  # hidden folder of the library: the search index and caches; never indexed itself
+
+
+def data_dir() -> Path:
+    """<library>/.local-library: the search index (library.sqlite), downloaded arXiv PDFs and metadata. It lives
+    with the library, so the library folder can be moved or copied as one, and deleting it only costs a re-index."""
+    root = library_dir().resolve() / DATA_FOLDER
     root.mkdir(parents=True, exist_ok=True)
     return root
 
 
 def cache_dir(name: str) -> Path:
-    path = workspace_root() / "cache" / name
+    path = data_dir() / "cache" / name
     path.mkdir(parents=True, exist_ok=True)
     return path
-
-
-def library_dir() -> Path:
-    """LOCAL_AI_LIBRARY (default ~/local-ai-library, or the older ~/physics-library when only that one exists): the
-    user's own PDF / .md / .txt files. Its folder notebooks/ holds one folder per notebook."""
-    if os.environ.get("LOCAL_AI_LIBRARY"):
-        return Path(os.environ["LOCAL_AI_LIBRARY"]).expanduser()
-    new, old = Path("~/local-ai-library").expanduser(), Path("~/physics-library").expanduser()
-    return old if old.is_dir() and not new.is_dir() else new
 
 
 NOTEBOOKS = "notebooks"  # the folder of the library that holds the notebooks, one folder each
 
 
 def zim_paths() -> list[Path]:
-    """LOCAL_AI_ZIM_DIR (default ~/wiki-zim): folders and/or .zim files, separated by os.pathsep."""
-    value = os.environ.get("LOCAL_AI_ZIM_DIR")
+    """LOCAL_LIBRARY_ZIM_DIR (default ~/wiki-zim): folders and/or .zim files, separated by os.pathsep."""
+    value = os.environ.get("LOCAL_LIBRARY_ZIM_DIR")
     if value is None:
         value = str(Path("~/wiki-zim"))
     return [Path(p).expanduser() for p in value.split(os.pathsep) if p.strip()]
@@ -135,7 +137,7 @@ def rrf(*rankings: list[int], k: int = 60) -> list[int]:
 
 
 MAX_OUTPUT = 12000  # characters of tool output returned to the model
-USER_AGENT = "local-ai/0.1 (personal research assistant)"
+USER_AGENT = "local-library/0.1 (personal research assistant)"
 
 
 def log(msg: str) -> None:
@@ -222,22 +224,24 @@ def default_query_task(model: str) -> str:
 class Embedder:
     """Embeddings from the /v1/embeddings endpoint of an OpenAI-compatible server.
 
-    The server is LOCAL_AI_EMBED_BASE_URL, else LOCAL_AI_BASE_URL; LOCAL_AI_API_KEY is sent with each request.
+    The server is LOCAL_LIBRARY_EMBED_BASE_URL, else LOCAL_LIBRARY_BASE_URL; LOCAL_LIBRARY_API_KEY is sent with each request.
     Use a multilingual embedding model (e.g. Qwen3-Embedding-0.6B) so Turkish queries match English passages.
     If the endpoint is unreachable, `available` turns False and callers fall back to keyword (BM25) search.
 
-    Queries get the instruction `LOCAL_AI_EMBED_QUERY_TASK` (default: a retrieval instruction for
+    Queries get the instruction `LOCAL_LIBRARY_EMBED_QUERY_TASK` (default: a retrieval instruction for
     Qwen3-Embedding models, none for other models; set it to an empty string to turn it off).
     """
 
     def __init__(
         self, base_url: str | None = None, model: str | None = None, timeout: float = 120, api_key: str | None = None
     ):
-        base_url = base_url or os.environ.get("LOCAL_AI_EMBED_BASE_URL") or os.environ.get("LOCAL_AI_BASE_URL")
+        base_url = (
+            base_url or os.environ.get("LOCAL_LIBRARY_EMBED_BASE_URL") or os.environ.get("LOCAL_LIBRARY_BASE_URL")
+        )
         self.base_url = (base_url or DEFAULT_BASE_URL).rstrip("/")
-        self.api_key = api_key if api_key is not None else os.environ.get("LOCAL_AI_API_KEY", "")
-        self.model = model or os.environ.get("LOCAL_AI_EMBED_MODEL") or DEFAULT_EMBED_MODEL
-        task = os.environ.get("LOCAL_AI_EMBED_QUERY_TASK")
+        self.api_key = api_key if api_key is not None else os.environ.get("LOCAL_LIBRARY_API_KEY", "")
+        self.model = model or os.environ.get("LOCAL_LIBRARY_EMBED_MODEL") or DEFAULT_EMBED_MODEL
+        task = os.environ.get("LOCAL_LIBRARY_EMBED_QUERY_TASK")
         self.query_task = default_query_task(self.model) if task is None else task
         self.timeout = timeout
         self.available = True
@@ -267,7 +271,7 @@ class Embedder:
 
 
 class HashEmbedder(Embedder):
-    """Deterministic bag-of-words embedder for tests (LOCAL_AI_EMBED_BACKEND=hash). Not semantic."""
+    """Deterministic bag-of-words embedder for tests (LOCAL_LIBRARY_EMBED_BACKEND=hash). Not semantic."""
 
     model = "hash"
     query_task = ""
@@ -295,11 +299,11 @@ def normalize(m: np.ndarray) -> np.ndarray:
 def make_embedder(env: dict[str, str] | None = None) -> Embedder:
     """The embedder this process's environment asks for; `env` (e.g. the library server's of an mcp.json) wins."""
     env = {**os.environ, **(env or {})}
-    backend = env.get("LOCAL_AI_EMBED_BACKEND", "server").lower()  # server (also the older "lmstudio"), none, hash
+    backend = env.get("LOCAL_LIBRARY_EMBED_BACKEND", "server").lower()  # server (also the older "lmstudio"), none, hash
     if backend == "hash":
         return HashEmbedder()
-    url = env.get("LOCAL_AI_EMBED_BASE_URL") or env.get("LOCAL_AI_BASE_URL")
-    e = Embedder(url, env.get("LOCAL_AI_EMBED_MODEL"), api_key=env.get("LOCAL_AI_API_KEY", ""))
+    url = env.get("LOCAL_LIBRARY_EMBED_BASE_URL") or env.get("LOCAL_LIBRARY_BASE_URL")
+    e = Embedder(url, env.get("LOCAL_LIBRARY_EMBED_MODEL"), api_key=env.get("LOCAL_LIBRARY_API_KEY", ""))
     if backend == "none":
         e.available = False
     return e

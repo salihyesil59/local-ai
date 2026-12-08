@@ -1,4 +1,4 @@
-"""Papers: search the arXiv API, read arXiv PDFs (cached in <workspace>/cache/arxiv) and local PDF files."""
+"""Papers: search the arXiv API, read arXiv PDFs (cached in <library>/.local-library/cache/arxiv) and local PDF files."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import re
 import urllib.parse
 from pathlib import Path
 
-from local_ai.servers.common import MAX_OUTPUT, cache_dir, http_get, library_dir, strip_running_lines, truncate
+from local_library.servers.common import MAX_OUTPUT, cache_dir, http_get, library_dir, strip_running_lines, truncate
 
 PAGE_BUDGET = MAX_OUTPUT - 400  # characters of whole pages in one reply (the rest is the header and a note)
 

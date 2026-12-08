@@ -1,11 +1,11 @@
 """Download and update offline data while you are online: Kiwix ZIM archives and arXiv metadata/PDFs.
 
-local-ai data zim search <query> [--lang eng]
-local-ai data zim download <name|url> [--dest DIR]
-local-ai data zim update [--dest DIR] [--keep-old]
-local-ai data arxiv harvest [--set physics] [--from YYYY-MM-DD]
-local-ai data arxiv pdfs <id> [<id> ...] [--dest DIR]
-local-ai data status
+local-library data zim search <query> [--lang eng]
+local-library data zim download <name|url> [--dest DIR]
+local-library data zim update [--dest DIR] [--keep-old]
+local-library data arxiv harvest --set <set> [--from YYYY-MM-DD]
+local-library data arxiv pdfs <id> [<id> ...] [--dest DIR]
+local-library data status
 """
 
 from __future__ import annotations
@@ -25,28 +25,28 @@ from collections.abc import Callable
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from local_ai.servers.common import workspace_root, zim_paths
+from local_library.servers.common import data_dir, zim_paths
 
-USER_AGENT = "local-ai/0.1 (+https://github.com/salihyesil59/local-ai)"
+USER_AGENT = "local-library/0.1 (+https://github.com/salihyesil59/local-library)"
 ZIM_NAME_RE = re.compile(r"^(?P<prefix>.+)_(?P<date>\d{4}-\d{2})\.zim$")
 OAI = "{http://www.openarchives.org/OAI/2.0/}"
 ARXIV = "{http://arxiv.org/OAI/arXiv/}"
 
 
 def kiwix_base() -> str:
-    return os.environ.get("LOCAL_AI_KIWIX_CATALOG", "https://library.kiwix.org").rstrip("/")
+    return os.environ.get("LOCAL_LIBRARY_KIWIX_CATALOG", "https://library.kiwix.org").rstrip("/")
 
 
 def oai_base() -> str:
-    return os.environ.get("LOCAL_AI_ARXIV_OAI", "https://export.arxiv.org/oai2")
+    return os.environ.get("LOCAL_LIBRARY_ARXIV_OAI", "https://export.arxiv.org/oai2")
 
 
 def arxiv_pdf_base() -> str:
-    return os.environ.get("LOCAL_AI_ARXIV_PDF", "https://arxiv.org/pdf").rstrip("/")
+    return os.environ.get("LOCAL_LIBRARY_ARXIV_PDF", "https://arxiv.org/pdf").rstrip("/")
 
 
 def default_zim_dir() -> Path:
-    """The first existing folder in LOCAL_AI_ZIM_DIR, else its first entry (default ~/wiki-zim)."""
+    """The first existing folder in LOCAL_LIBRARY_ZIM_DIR, else its first entry (default ~/wiki-zim)."""
     paths = [p for p in zim_paths() if p.suffix != ".zim"] or [Path("~/wiki-zim").expanduser()]
     return next((p for p in paths if p.is_dir()), paths[0])
 
@@ -247,9 +247,7 @@ def parse_oai_records(xml: bytes) -> tuple[list[dict], str]:
     return records, token
 
 
-def arxiv_harvest(
-    out: Path, set_spec: str = "physics", since: str = "", delay: float = 3.0, quiet: bool = False
-) -> dict:
+def arxiv_harvest(out: Path, set_spec: str, since: str = "", delay: float = 3.0, quiet: bool = False) -> dict:
     """Incremental OAI-PMH harvest into a JSONL file (one paper per line, newest version wins)."""
     out.parent.mkdir(parents=True, exist_ok=True)
     state_path = out.with_suffix(".state.json")
@@ -316,21 +314,21 @@ def status(zim_dir: Path) -> str:
             y, m = map(int, z["date"].split("-"))
             age = f", ~{(today.year - y) * 12 + today.month - m} months old"
         lines.append(f"  {z['path'].name} ({_human(z['path'].stat().st_size)}{age})")
-    meta = workspace_root() / "arxiv" / "metadata.jsonl"
+    meta = data_dir() / "arxiv" / "metadata.jsonl"
     if meta.exists():
         state_path = meta.with_suffix(".state.json")
         state = json.loads(state_path.read_text()) if state_path.exists() else {}
         count = sum(1 for _ in meta.open(encoding="utf-8"))
         lines.append(f"arXiv metadata: {count} papers, last harvest {state or 'unknown'} ({meta})")
     else:
-        lines.append("arXiv metadata: none (local-ai data arxiv harvest)")
-    lib = workspace_root() / "library.sqlite"
+        lines.append("arXiv metadata: none (local-library data arxiv harvest)")
+    lib = data_dir() / "library.sqlite"
     lines.append(f"Library index: {_human(lib.stat().st_size) if lib.exists() else 'not built'} ({lib})")
     return "\n".join(lines)
 
 
 def main(argv: list[str]) -> int:
-    p = argparse.ArgumentParser(prog="local-ai data", description="Download/update offline data (needs internet).")
+    p = argparse.ArgumentParser(prog="local-library data", description="Download/update offline data (needs internet).")
     sub = p.add_subparsers(dest="area", required=True)
 
     zim = sub.add_parser("zim").add_subparsers(dest="cmd", required=True)
@@ -347,7 +345,7 @@ def main(argv: list[str]) -> int:
 
     ax = sub.add_parser("arxiv").add_subparsers(dest="cmd", required=True)
     h = ax.add_parser("harvest", help="harvest arXiv metadata (OAI-PMH) into JSONL")
-    h.add_argument("--set", default="physics", help="OAI set, e.g. physics, physics:hep-th, math, cs")
+    h.add_argument("--set", required=True, help="OAI set of your subject, e.g. cs, math, physics:hep-th, q-bio")
     h.add_argument("--from", dest="since", default="", help="YYYY-MM-DD (default: since last harvest)")
     h.add_argument("--out", type=Path)
     h.add_argument("--delay", type=float, default=3.0)
@@ -376,7 +374,7 @@ def main(argv: list[str]) -> int:
                 if b["file"] == args.name or b["name"] == args.name
             ]
             if not matches:
-                print(f"Not found in catalog: {args.name} (try: local-ai data zim search ...)", file=sys.stderr)
+                print(f"Not found in catalog: {args.name} (try: local-library data zim search ...)", file=sys.stderr)
                 return 1
             url = max(matches, key=lambda b: b["file"])["url"]
         print(download(url, dest_dir / url.rsplit("/", 1)[-1]))
@@ -384,12 +382,12 @@ def main(argv: list[str]) -> int:
         for line in zim_update((args.dest or default_zim_dir()).expanduser(), args.keep_old):
             print(line)
     elif args.area == "arxiv" and args.cmd == "harvest":
-        out = (args.out or workspace_root() / "arxiv" / "metadata.jsonl").expanduser()
+        out = (args.out or data_dir() / "arxiv" / "metadata.jsonl").expanduser()
         print(arxiv_harvest(out, args.set, args.since, args.delay))
-        print(f"Index the abstracts with: local-ai-index --arxiv {out}")
+        print(f"Index the abstracts with: local-library index --arxiv {out}")
     elif args.area == "arxiv" and args.cmd == "pdfs":
         dest = args.dest.expanduser()
         for path in arxiv_pdfs(args.ids, dest, args.delay):
             print(path)
-        print(f"Index them with: local-ai-index {dest}")
+        print(f"Index them with: local-library index {dest}")
     return 0

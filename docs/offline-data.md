@@ -2,10 +2,11 @@
 
 ## Kiwix ZIM archives
 
-Kiwix publishes topic archives of Wikipedia and the DevDocs documentation as single files, updated monthly.
-`nopic` archives keep the full text and the formulas (as TeX) without images. Put them into `LOCAL_AI_ZIM_DIR`
+Kiwix publishes Wikipedia (whole, or topic archives such as physics, medicine, history or chemistry, in many
+languages) and the DevDocs documentation as single files, updated monthly. The archives below are examples.
+`nopic` archives keep the full text and the formulas (as TeX) without images. Put them into `LOCAL_LIBRARY_ZIM_DIR`
 (default `%USERPROFILE%\wiki-zim`, on Linux `~/wiki-zim`) and restart the MCP client so the servers
-reload. The command line (`local-ai docs`, `local-ai wiki`) sees them at once.
+reload. The command line (`local-library docs`, `local-library wiki`) sees them at once.
 
 | Archive | Size |
 |---|---|
@@ -17,9 +18,9 @@ reload. The command line (`local-ai docs`, `local-ai wiki`) sees them at once.
 
 How the servers use them:
 
-- `wikipedia` reads the `wikipedia_*` files (language from the ZIM metadata), `docs` the `devdocs_*` files.
+- `wikipedia` reads the `wikipedia_*` files (language from the ZIM metadata or the file name), `docs` the `devdocs_*` files.
 - `search_library` with `sources=zim` searches passages in all archives.
-- On the command line: `local-ai wiki`, `local-ai docs` and `local-ai search --sources zim`; `local-ai list` shows
+- On the command line: `local-library wiki`, `local-library docs` and `local-library search --sources zim`; `local-library list` shows
   which archives were found.
 
 Browse newer releases at [download.kiwix.org/zim/wikipedia](https://download.kiwix.org/zim/wikipedia/) and
@@ -27,10 +28,10 @@ Browse newer releases at [download.kiwix.org/zim/wikipedia](https://download.kiw
 
 ## Your library
 
-Put books, lecture notes and papers (PDF / .md / .txt, subfolders included) into `LOCAL_AI_LIBRARY` (default
-`%USERPROFILE%\local-ai-library`, on Linux `~/local-ai-library`; an existing `physics-library` folder is still used
-when there is no `local-ai-library`).
-Free sources that work well:
+Put books, lecture notes and papers on any subject (PDF / .md / .txt, subfolders included) into `LOCAL_LIBRARY_DIR`
+(one subfolder per topic lets `--scope` pick topics; default
+`%USERPROFILE%\local-library`, on Linux `~/local-library`). The topics are yours to choose; nothing in local-library
+depends on a subject. As an example, free sources that work well for a physics and programming library:
 
 - David Tong's Cambridge lecture notes ([davidtong.org/teaching](https://davidtong.org/teaching/));
 - Sean Carroll's *Lecture Notes on General Relativity* (arXiv:gr-qc/9712019);
@@ -39,23 +40,24 @@ Free sources that work well:
 
 ## Data commands (online)
 
-The data commands run in your shell, not in an MCP server, so they read `LOCAL_AI_ZIM_DIR` from the shell. PowerShell,
+The data commands run in your shell, not in an MCP server, so they read `LOCAL_LIBRARY_ZIM_DIR` from the shell. PowerShell,
 with the environment activated:
 
 ```powershell
-$env:LOCAL_AI_ZIM_DIR = "$HOME\wiki-zim"         # permanently: setx LOCAL_AI_ZIM_DIR "$HOME\wiki-zim"
-local-ai data zim search physics --lang eng      # Kiwix catalog
-local-ai data zim download wikipedia_en_physics_nopic_2026-07.zim
-local-ai data zim update                         # newer releases replace old ones (--keep-old to keep)
-local-ai data arxiv harvest --set physics        # OAI-PMH, incremental; the first run of a big set takes hours
-local-ai data arxiv pdfs 2401.00001 hep-th/9901001 --dest $HOME\papers\arxiv
-local-ai data status
+$env:LOCAL_LIBRARY_ZIM_DIR = "$HOME\wiki-zim"         # permanently: setx LOCAL_LIBRARY_ZIM_DIR "$HOME\wiki-zim"
+local-library data zim search physics --lang eng      # Kiwix catalog
+local-library data zim download wikipedia_en_physics_nopic_2026-07.zim
+local-library data zim update                         # newer releases replace old ones (--keep-old to keep)
+local-library data arxiv harvest --set physics        # your subject's OAI set (cs, math, ...); incremental, the
+                                                 # first run of a big set takes hours
+local-library data arxiv pdfs 2401.00001 hep-th/9901001 --dest $HOME\papers\arxiv
+local-library data status
 ```
 
-On Linux: `export LOCAL_AI_ZIM_DIR=~/wiki-zim` and `--dest ~/papers/arxiv`.
+On Linux: `export LOCAL_LIBRARY_ZIM_DIR=~/wiki-zim` and `--dest ~/papers/arxiv`.
 
-ZIM downloads go to the first folder in `LOCAL_AI_ZIM_DIR` unless `--dest` is given. They resume after
+ZIM downloads go to the first folder in `LOCAL_LIBRARY_ZIM_DIR` unless `--dest` is given. They resume after
 interruptions and are checked against Kiwix's SHA-256 files.
 
 The arXiv harvester follows arXiv's rules for bulk access: one request every few seconds, and it honours
-Retry-After. Afterwards, run `local-ai-index` on the new PDFs and metadata for the `library` server.
+Retry-After. Afterwards, run `local-library index` on the new PDFs and metadata for the `library` server.

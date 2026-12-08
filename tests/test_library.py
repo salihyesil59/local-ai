@@ -4,8 +4,8 @@ import pymupdf
 import pytest
 from libzim.writer import Creator, Hint, Item, StringProvider
 
-from local_ai.servers.common import HashEmbedder, connect, fts_all, fts_phrases
-from local_ai.servers.library.server import (
+from local_library.servers.common import HashEmbedder, connect, fts_all, fts_phrases
+from local_library.servers.library.server import (
     FTS_TOKENIZER,
     PER_DOC,
     SCHEMA,
@@ -119,7 +119,7 @@ def test_running_heads_are_left_out_of_index_and_read_and_scans_are_listed(tmp_p
         papers / "book.pdf", [f"Field Theory Notes\n\n{w} field on page {n}.\n\n{n}" for n, w in enumerate(words, 1)]
     )
     make_pdf(papers / "scan.pdf", ["", ""])
-    monkeypatch.setenv("LOCAL_AI_LIBRARY", str(papers))
+    monkeypatch.setenv("LOCAL_LIBRARY_DIR", str(papers))
     library = Library(tmp_path / "run.sqlite", zim_paths=[], embedder=HashEmbedder())
     library.index_folder(str(papers))
 
@@ -192,12 +192,12 @@ def test_keyword_only_without_embeddings(tmp_path, lib):
 
 
 def test_library_folder_is_indexed_on_search_and_readable(tmp_path, monkeypatch):
-    from local_ai.servers.library import server
+    from local_library.servers.library import server
 
     papers = tmp_path / "papers"
     (papers / "qm").mkdir(parents=True)
     make_pdf(papers / "qm" / "atoms.pdf", ["Intro page.", "The hydrogen atom ground state energy is -13.6 eV."])
-    monkeypatch.setenv("LOCAL_AI_LIBRARY", str(papers))
+    monkeypatch.setenv("LOCAL_LIBRARY_DIR", str(papers))
     library = Library(tmp_path / "auto.sqlite", zim_paths=[], embedder=HashEmbedder())
 
     hit = library.search("hydrogen ground state")[0]  # no index step: the library folder is picked up here
@@ -224,7 +224,7 @@ def test_auto_index_budget_spreads_a_large_first_index(lib):
 
 
 def test_read_arxiv_extracts_id_and_searches_query(tmp_path, monkeypatch):
-    from local_ai.servers.library import arxiv
+    from local_library.servers.library import arxiv
 
     pdf_path = tmp_path / "2401.01234.pdf"
     make_pdf(
@@ -248,7 +248,7 @@ def test_read_arxiv_extracts_id_and_searches_query(tmp_path, monkeypatch):
 
 
 def test_read_pdf_reads_a_file_by_its_path(tmp_path, monkeypatch):
-    from local_ai.servers.library import arxiv
+    from local_library.servers.library import arxiv
 
     paper = tmp_path / "somewhere" / "paper.pdf"
     paper.parent.mkdir()
@@ -265,7 +265,7 @@ def test_read_pdf_reads_a_file_by_its_path(tmp_path, monkeypatch):
 
 
 def test_reading_returns_whole_pages_and_says_where_to_go_on(tmp_path):
-    from local_ai.servers.library import arxiv
+    from local_library.servers.library import arxiv
 
     paper = tmp_path / "long.pdf"
     make_pdf(paper, [f"Page {n} starts. " + f"equation {n} " * 280 + f"Page {n} ends." for n in range(1, 9)])
@@ -285,7 +285,7 @@ def test_a_search_with_a_scope_looks_only_into_that_folder(tmp_path, monkeypatch
     book.mkdir(parents=True)
     (papers / "general.md").write_text("The Hubble constant measures the expansion rate.", encoding="utf-8")
     (book / "friedmann.md").write_text("The Friedmann equation relates the Hubble rate to density.", encoding="utf-8")
-    monkeypatch.setenv("LOCAL_AI_LIBRARY", str(papers))
+    monkeypatch.setenv("LOCAL_LIBRARY_DIR", str(papers))
     library = Library(tmp_path / "scope.sqlite", zim_paths=[], embedder=HashEmbedder())
 
     assert {Path(h["path"]).name for h in library.search("Hubble")} == {"general.md", "friedmann.md"}

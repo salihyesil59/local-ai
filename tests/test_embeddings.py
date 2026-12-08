@@ -3,9 +3,9 @@
 import json
 import urllib.request
 
-from local_ai.servers import common
-from local_ai.servers.common import DEFAULT_EMBED_MODEL, Embedder, HashEmbedder
-from local_ai.servers.library.server import Library
+from local_library.servers import common
+from local_library.servers.common import DEFAULT_EMBED_MODEL, Embedder, HashEmbedder
+from local_library.servers.library.server import Library
 
 
 class Recorder(HashEmbedder):
@@ -15,11 +15,11 @@ class Recorder(HashEmbedder):
 
 
 def test_default_model_and_query_instruction(monkeypatch):
-    monkeypatch.delenv("LOCAL_AI_EMBED_MODEL", raising=False)
-    monkeypatch.delenv("LOCAL_AI_EMBED_QUERY_TASK", raising=False)
-    monkeypatch.delenv("LOCAL_AI_EMBED_BASE_URL", raising=False)
-    monkeypatch.setenv("LOCAL_AI_BASE_URL", "http://localhost:8888/v1")
-    monkeypatch.setenv("LOCAL_AI_API_KEY", "sk-unsloth-test")
+    monkeypatch.delenv("LOCAL_LIBRARY_EMBED_MODEL", raising=False)
+    monkeypatch.delenv("LOCAL_LIBRARY_EMBED_QUERY_TASK", raising=False)
+    monkeypatch.delenv("LOCAL_LIBRARY_EMBED_BASE_URL", raising=False)
+    monkeypatch.setenv("LOCAL_LIBRARY_BASE_URL", "http://localhost:8888/v1")
+    monkeypatch.setenv("LOCAL_LIBRARY_API_KEY", "sk-unsloth-test")
     sent, requests = [], []
 
     class Response:
@@ -47,21 +47,21 @@ def test_default_model_and_query_instruction(monkeypatch):
     assert sent[0]["input"][0].startswith("Instruct: ") and sent[0]["input"][0].endswith("\nQuery: Kara cisim nedir?")
     assert sent[1]["input"] == ["A black body absorbs all radiation."]  # documents get no instruction
 
-    monkeypatch.setenv("LOCAL_AI_EMBED_MODEL", "text-embedding-bge-m3")
+    monkeypatch.setenv("LOCAL_LIBRARY_EMBED_MODEL", "text-embedding-bge-m3")
     assert Embedder().query_task == ""  # other models: no instruction unless configured
-    monkeypatch.setenv("LOCAL_AI_EMBED_QUERY_TASK", "")
-    monkeypatch.setenv("LOCAL_AI_EMBED_MODEL", DEFAULT_EMBED_MODEL)
+    monkeypatch.setenv("LOCAL_LIBRARY_EMBED_QUERY_TASK", "")
+    monkeypatch.setenv("LOCAL_LIBRARY_EMBED_MODEL", DEFAULT_EMBED_MODEL)
     assert Embedder().query_task == ""  # empty string turns it off
 
 
 def test_embeddings_may_come_from_another_server(monkeypatch):
-    monkeypatch.setenv("LOCAL_AI_BASE_URL", "http://localhost:8888/v1")
-    monkeypatch.setenv("LOCAL_AI_EMBED_BASE_URL", "http://localhost:8081/v1/")
-    monkeypatch.delenv("LOCAL_AI_API_KEY", raising=False)
+    monkeypatch.setenv("LOCAL_LIBRARY_BASE_URL", "http://localhost:8888/v1")
+    monkeypatch.setenv("LOCAL_LIBRARY_EMBED_BASE_URL", "http://localhost:8081/v1/")
+    monkeypatch.delenv("LOCAL_LIBRARY_API_KEY", raising=False)
     e = common.make_embedder()
     assert e.base_url == "http://localhost:8081/v1" and e.api_key == "" and e.available
-    assert not common.make_embedder({"LOCAL_AI_EMBED_BACKEND": "none"}).available
-    assert common.make_embedder({"LOCAL_AI_EMBED_BACKEND": "lmstudio"}).available  # the name of earlier versions
+    assert not common.make_embedder({"LOCAL_LIBRARY_EMBED_BACKEND": "none"}).available
+    assert common.make_embedder({"LOCAL_LIBRARY_EMBED_BACKEND": "lmstudio"}).available  # the name of earlier versions
 
 
 def test_library_model_change_disables_dense_until_reembed(tmp_path):

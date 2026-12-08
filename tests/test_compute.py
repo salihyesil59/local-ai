@@ -1,6 +1,6 @@
 import pytest
 
-from local_ai.servers.compute.server import Kernel, check_units, format_result, solve
+from local_library.servers.compute.server import Kernel, check_units, format_result, solve
 
 
 @pytest.fixture(scope="module")
@@ -65,7 +65,7 @@ def test_solve():
 def test_export_notebook(kernel, tmp_path):
     import json
 
-    from local_ai.servers.common import write_notebook
+    from local_library.servers.common import write_notebook
 
     kernel.restart()
     run(kernel, "a = 2\nprint(a + 1)")

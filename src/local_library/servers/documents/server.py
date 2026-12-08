@@ -2,11 +2,11 @@
 user can open, in any MCP client ("give it to me as a PDF").
 
 Tools: make_pdf(markdown, title, filename), make_docx(markdown, title, filename)
-Files go to <workspace>/outputs/.
+Files go to the folder the server runs in (the agent's working folder).
 Needs pandoc (https://pandoc.org; on Windows: winget install JohnMacFarlane.Pandoc), and for PDF a LaTeX engine
 (xelatex, lualatex, pdflatex or tectonic).
 
-Run:  local-ai-documents   (or: python -m local_ai.servers.documents.server)
+Run:  local-library-documents   (or: python -m local_library.servers.documents.server)
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from local_ai.servers.common import FastMCP, slugify, workspace_root
+from local_library.servers.common import FastMCP, slugify
 
 mcp = FastMCP("documents")
 
@@ -54,9 +54,8 @@ def run_pandoc(src: Path, out: Path, fmt: str) -> None:
 
 
 def outputs_dir() -> Path:
-    folder = workspace_root() / "outputs"
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
+    """The working folder of the server: the agent starts it in the project it works on."""
+    return Path.cwd()
 
 
 def make(markdown: str, title: str, filename: str, fmt: str) -> str:

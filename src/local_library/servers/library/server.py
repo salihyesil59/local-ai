@@ -1,38 +1,37 @@
 """Library MCP server: everything the model can look up.
 
 Tools:
-  search_library  passages from your library (LOCAL_AI_LIBRARY), offline arXiv abstracts and, on request, ZIM archives;
+  search_library  passages from your library (LOCAL_LIBRARY_DIR), offline arXiv abstracts and, on request, ZIM archives;
                   scope limits it to some folders of the library
   read_library    pages of a library file, or a search hit with its neighbours
   wikipedia     a Wikipedia article (or one section) from the offline archives, online as fallback
   docs          offline programming documentation (DevDocs archives)
   search_arxiv  arXiv online search;  read_arxiv  pages of an arXiv paper
 
-Search index (SQLite in <workspace>/library.sqlite): text chunked per page with an FTS5 (BM25) index, plus
-embeddings from the model server when it has an embedding model (LOCAL_AI_EMBED_BACKEND=none turns them off).
-LOCAL_AI_LIBRARY is indexed automatically: changed files are picked up on the next search (a large first index is
-spread over several searches; `local-ai-index` does it in one go). Zotero, BibTeX and arXiv metadata are added with
-`local-ai-index`. ZIM archives are too large to index fully: a search with sources=zim fetches candidate articles
+Search index (SQLite in <library>/.local-library/library.sqlite): text chunked per page with an FTS5 (BM25) index, plus
+embeddings from the model server when it has an embedding model (LOCAL_LIBRARY_EMBED_BACKEND=none turns them off).
+LOCAL_LIBRARY_DIR is indexed automatically: changed files are picked up on the next search (a large first index is
+spread over several searches; `local-library index` does it in one go). Zotero, BibTeX and arXiv metadata are added with
+`local-library index`. ZIM archives are too large to index fully: a search with sources=zim fetches candidate articles
 through each archive's own full-text index and caches their sections. BM25 rankings (any word, words side by side,
 all words; with English word stems) and the embedding ranking are merged with reciprocal-rank fusion, then
-optionally re-ranked with a cross-encoder (LOCAL_AI_RERANK_MODEL). Tables of contents and indexes go last, and one
+optionally re-ranked with a cross-encoder (LOCAL_LIBRARY_RERANK_MODEL). Tables of contents and indexes go last, and one
 file has at most PER_DOC hits in a row.
 
 Environment:
-  LOCAL_AI_WORKSPACE         workspace root (default ~/local-ai-workspace)
-  LOCAL_AI_LIBRARY           your PDF / .md / .txt files (default ~/local-ai-library)
-  LOCAL_AI_ZIM_DIR           ZIM folders and/or files, separated by os.pathsep (default ~/wiki-zim)
-  LOCAL_AI_BASE_URL          model server (default http://localhost:8888/v1); LOCAL_AI_EMBED_BASE_URL for
-                             embeddings from another one; LOCAL_AI_API_KEY is sent with each request
-  LOCAL_AI_EMBED_MODEL       embedding model id on the server (default "default": Unsloth Studio's own)
-  LOCAL_AI_EMBED_QUERY_TASK  instruction put before queries (default: one for Qwen3-Embedding models)
-  LOCAL_AI_RERANK_MODEL      optional cross-encoder, e.g. BAAI/bge-reranker-v2-m3 (local path or cache)
+  LOCAL_LIBRARY_DIR           your PDF / .md / .txt files (default ~/local-library); also holds the index
+  LOCAL_LIBRARY_ZIM_DIR           ZIM folders and/or files, separated by os.pathsep (default ~/wiki-zim)
+  LOCAL_LIBRARY_BASE_URL          model server (default http://localhost:8888/v1); LOCAL_LIBRARY_EMBED_BASE_URL for
+                             embeddings from another one; LOCAL_LIBRARY_API_KEY is sent with each request
+  LOCAL_LIBRARY_EMBED_MODEL       embedding model id on the server (default "default": Unsloth Studio's own)
+  LOCAL_LIBRARY_EMBED_QUERY_TASK  instruction put before queries (default: one for Qwen3-Embedding models)
+  LOCAL_LIBRARY_RERANK_MODEL      optional cross-encoder, e.g. BAAI/bge-reranker-v2-m3 (local path or cache)
 
 Vectors are only comparable within one embedding model: the model is recorded in the database, and after a
-model change semantic ranking is off (keyword search still works) until `local-ai-index --reembed`.
+model change semantic ranking is off (keyword search still works) until `local-library index --reembed`.
 
-Run:  local-ai-library            (MCP server, stdio)
-      local-ai-index              (index LOCAL_AI_LIBRARY now; see --help for Zotero, BibTeX, arXiv)
+Run:  local-library-mcp            (MCP server, stdio)
+      local-library index              (index LOCAL_LIBRARY_DIR now; see --help for Zotero, BibTeX, arXiv)
 """
 
 from __future__ import annotations
@@ -46,10 +45,11 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from local_ai import load_numpy
-from local_ai.servers.common import (
+from local_library import load_numpy
+from local_library.servers.common import (
     NOTEBOOKS,
     connect,
+    data_dir,
     from_blob,
     fts_all,
     fts_phrases,
@@ -63,16 +63,15 @@ from local_ai.servers.common import (
     strip_running_lines,
     to_blob,
     truncate,
-    workspace_root,
 )
-from local_ai.servers.common import (
+from local_library.servers.common import (
     zim_paths as configured_zim_paths,
 )
-from local_ai.servers.library import arxiv, importers, zim
-from local_ai.servers.library.zim import html_sections
+from local_library.servers.library import arxiv, importers, zim
+from local_library.servers.library.zim import html_sections
 
 if TYPE_CHECKING:
-    from local_ai.servers.common import FastMCP
+    from local_library.servers.common import FastMCP
 
 CHUNK_CHARS = 2000
 CHUNK_OVERLAP = 200
@@ -81,7 +80,7 @@ META_COLUMNS = ("authors", "year", "doi", "url", "citekey")
 # `sources` names accepted by search -> doc kinds ("pdf" is the old name of "library")
 LIBRARY_KINDS = {"pdf", "text", "bib"}
 SOURCE_KINDS = {"library": LIBRARY_KINDS, "pdf": LIBRARY_KINDS, "zim": {"zim"}, "arxiv": {"arxiv"}}
-AUTO_INDEX_EVERY = 30  # seconds between checks of LOCAL_AI_LIBRARY for changed files
+AUTO_INDEX_EVERY = 30  # seconds between checks of LOCAL_LIBRARY_DIR for changed files
 AUTO_INDEX_BUDGET = 20  # seconds of indexing per search; a large first index continues on later searches
 
 # porter: "operators" also finds "operator", "inequalities" finds "inequality" (the books are mostly English)
@@ -132,13 +131,15 @@ def chunk_text(text: str, size: int = CHUNK_CHARS, overlap: int = CHUNK_OVERLAP)
 def library_files(root: Path) -> list[tuple[Path, os.stat_result]]:
     """The PDF, Markdown and text files under `root` with their size and modification time, sorted by path.
     os.scandir reads both from the directory listing on Windows, so an unchanged library is checked without a
-    system call per file (Path.rglob with is_file and stat made two)."""
+    system call per file (Path.rglob with is_file and stat made two). Hidden folders (.local-library with the index,
+    .git, ...) are skipped."""
     files, folders = [], [root]
     while folders:
         with os.scandir(folders.pop()) as entries:
             for entry in entries:
                 if entry.is_dir(follow_symlinks=False):
-                    folders.append(Path(entry.path))
+                    if not entry.name.startswith("."):
+                        folders.append(Path(entry.path))
                 elif os.path.splitext(entry.name)[1].lower() in TEXT_SUFFIXES and entry.is_file():
                     files.append((Path(entry.path), entry.stat()))
     return sorted(files, key=lambda f: f[0])
@@ -146,7 +147,7 @@ def library_files(root: Path) -> list[tuple[Path, os.stat_result]]:
 
 class Library:
     def __init__(self, db_path: Path | None = None, zim_paths: list[str] | None = None, embedder=None):
-        self.db_path = db_path or workspace_root() / "library.sqlite"
+        self.db_path = db_path or data_dir() / "library.sqlite"
         self.conn = connect(self.db_path)
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.executescript(SCHEMA)
@@ -160,7 +161,7 @@ class Library:
         if self.stale_model:
             print(
                 f"warning: library vectors come from {self.stale_model!r}, not {self.embedder.model!r}; "
-                "semantic ranking is off until `local-ai-index --reembed`",
+                "semantic ranking is off until `local-library index --reembed`",
                 file=sys.stderr,
             )
         if zim_paths is None:
@@ -291,7 +292,7 @@ class Library:
         return stats
 
     def ensure_library(self) -> None:
-        """Pick up new and changed files in LOCAL_AI_LIBRARY (checked at most every AUTO_INDEX_EVERY seconds)."""
+        """Pick up new and changed files in LOCAL_LIBRARY_DIR (checked at most every AUTO_INDEX_EVERY seconds)."""
         root = library_dir()
         if not root.is_dir() or (time.monotonic() - self._auto_checked < AUTO_INDEX_EVERY and not self.auto_pending):
             return
@@ -301,7 +302,7 @@ class Library:
 
     def read_file(self, file: str, page: int = 1, pages: int = 2) -> str:
         """Pages of a library file: real pages for PDFs, ~3000-character parts for text files. `file` is a path
-        relative to LOCAL_AI_LIBRARY or an indexed path, as search shows it; nothing else can be read."""
+        relative to LOCAL_LIBRARY_DIR or an indexed path, as search shows it; nothing else can be read."""
         root = library_dir().resolve()
         candidate = Path(file).expanduser()
         path = (candidate if candidate.is_absolute() else root / candidate).resolve()
@@ -432,7 +433,7 @@ class Library:
         shared = {name: archive for name, _, archive in zim.archives()}
         if path.stem in shared:
             return shared[path.stem]
-        from libzim.reader import Archive  # an archive outside LOCAL_AI_ZIM_DIR (tests, explicit zim_paths)
+        from libzim.reader import Archive  # an archive outside LOCAL_LIBRARY_ZIM_DIR (tests, explicit zim_paths)
 
         key = str(path)
         if key not in self._archives:
@@ -476,7 +477,7 @@ class Library:
     # -- search --------------------------------------------------------------
 
     def scope_folders(self, scope: str) -> list[Path]:
-        """The folders of a comma-separated scope, e.g. "quantum-mechanics,mathematical-physics"."""
+        """The folders of a comma-separated scope, e.g. "physics,mathematics" (the names are the user's own)."""
         return [self.scope_folder(s) for s in scope.split(",") if s.strip()]
 
     def scope_folder(self, scope: str) -> Path:
@@ -563,7 +564,7 @@ class Library:
         return spread(hits, PER_DOC)[:k]
 
     def _rerank(self, query: str, hits: list[dict]) -> list[dict]:
-        model_name = os.environ.get("LOCAL_AI_RERANK_MODEL")
+        model_name = os.environ.get("LOCAL_LIBRARY_RERANK_MODEL")
         if not model_name or len(hits) < 2:
             return hits
         if not self._reranker_tried:
@@ -661,7 +662,7 @@ def spread(hits: list[dict], per_doc: int) -> list[dict]:
 
 
 def display_path(path: str) -> str:
-    """Library files relative to LOCAL_AI_LIBRARY with `/` (what `read` accepts, also from bash on Windows), other
+    """Library files relative to LOCAL_LIBRARY_DIR with `/` (what `read` accepts, also from bash on Windows), other
     paths unchanged."""
     try:
         return Path(path).resolve().relative_to(library_dir().resolve()).as_posix()
@@ -724,7 +725,7 @@ def read_text(lib: Library, source: str | int, page: int = 1, pages: int = 2) ->
 
 
 def build_server(library: Library | None = None) -> FastMCP:
-    from local_ai.servers.common import FastMCP  # here, not at the top: the command line does not load mcp
+    from local_library.servers.common import FastMCP  # here, not at the top: the command line does not load mcp
 
     lib = library or Library()
     mcp = FastMCP(
@@ -758,7 +759,7 @@ def build_server(library: Library | None = None) -> FastMCP:
         """Read more of something search_library found.
 
         source: a chunk id from a search hit (e.g. 123) to read that passage with the passages around it, or a
-        file as shown after "source:" (e.g. "tong/cosmology.pdf") to read its pages page .. page + pages - 1.
+        file as shown after "source:" (e.g. "physics/Cosmology - David Tong.pdf") to read its pages page .. page + pages - 1.
         A chunk id of a PDF with page or pages reads that PDF from the chunk's page on (page 1 = the chunk's page,
         page 3 = two pages further), so a passage can be read on. A reply that does not reach the end ends with
         what to read next: [Read on: chunk N] or [Read on: page=P of T].
@@ -778,13 +779,13 @@ def main() -> None:
 
 
 def index_main(argv: list[str] | None = None) -> None:
-    """local-ai-index [folder] [--zotero DIR] [--bib FILE] [--arxiv JSONL] [--force] [--status] [--reembed]
+    """local-library index [folder] [--zotero DIR] [--bib FILE] [--arxiv JSONL] [--force] [--status] [--reembed]
 
-    Without a folder or collection it indexes LOCAL_AI_LIBRARY."""
+    Without a folder or collection it indexes LOCAL_LIBRARY_DIR."""
     parser = argparse.ArgumentParser(
-        prog="local-ai-index", description="Index documents and reference collections for semantic search"
+        prog="local-library index", description="Index documents and reference collections for semantic search"
     )
-    parser.add_argument("folder", nargs="?", help="folder with PDF/.md/.txt files (default: LOCAL_AI_LIBRARY)")
+    parser.add_argument("folder", nargs="?", help="folder with PDF/.md/.txt files (default: LOCAL_LIBRARY_DIR)")
     parser.add_argument("--zotero", metavar="DIR", help="Zotero data folder (contains zotero.sqlite)")
     parser.add_argument("--bib", metavar="FILE", action="append", default=[], help=".bib file (repeatable)")
     parser.add_argument("--arxiv", metavar="JSONL", help="arXiv metadata JSONL (abstracts)")

@@ -10,9 +10,10 @@ Tools:
   check_units(expression, variables, expected_unit)   dimensional analysis with pint
   solve(equations, unknowns)         symbolic solving with sympy
 
-Not a security sandbox: code runs as your user, in <workspace>/compute.
+Not a security sandbox: code runs as your user, in the folder the server runs in (the agent's working folder);
+figures go to its figures/ folder.
 
-Run:  local-ai-compute
+Run:  local-library-compute
 """
 
 from __future__ import annotations
@@ -27,8 +28,8 @@ import threading
 import time
 from pathlib import Path
 
-from local_ai import load_numpy
-from local_ai.servers.common import FastMCP, slugify, workspace_root, write_notebook
+from local_library import load_numpy
+from local_library.servers.common import FastMCP, slugify, write_notebook
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 MAX_OUTPUT = 12000
@@ -266,8 +267,8 @@ def solve(equations: list[str], unknowns: list[str]) -> str:
 
 
 def build_server(kernel: Kernel | None = None) -> FastMCP:
-    root = workspace_root()
-    kern = kernel or Kernel(root / "compute", root / "figures")
+    root = Path.cwd()
+    kern = kernel or Kernel(root, root / "figures")
     mcp = FastMCP(
         "compute",
         instructions=(
@@ -297,8 +298,8 @@ def build_server(kernel: Kernel | None = None) -> FastMCP:
     @mcp.tool()
     def export_notebook(name: str, folder: str = "") -> str:
         """Save every cell run since the kernel started (or the last reset) as a Jupyter notebook (.ipynb),
-        so the calculations can be re-run and checked. folder: optional subfolder of the workspace
-        (e.g. a project name); default <workspace>/notebooks."""
+        so the calculations can be re-run and checked. folder: optional subfolder of the working
+        folder; default notebooks/."""
         target_dir = (root / slugify(folder)) if folder else root / "notebooks"
         if not kern.cells:
             return "Nothing to export: no code has been run since the kernel started."
@@ -335,7 +336,7 @@ solve_impl = solve
 
 
 def main() -> None:
-    kernel = Kernel(workspace_root() / "compute", workspace_root() / "figures")
+    kernel = Kernel(Path.cwd(), Path.cwd() / "figures")
     atexit.register(kernel.shutdown)
     build_server(kernel).run()
 

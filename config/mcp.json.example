@@ -1,25 +1,18 @@
 {
   "mcpServers": {
     "library": {
-      "command": "C:\\Users\\salih\\Github\\ai\\local-ai\\.venv\\Scripts\\local-ai-library.exe",
+      "command": "C:\\Users\\salih\\Github\\ai\\local-library\\.venv\\Scripts\\local-library-mcp.exe",
       "env": {
-        "LOCAL_AI_WORKSPACE": "C:\\Users\\salih\\local-ai-workspace",
-        "LOCAL_AI_LIBRARY": "C:\\Users\\salih\\local-ai-library",
-        "LOCAL_AI_ZIM_DIR": "C:\\Users\\salih\\wiki-zim",
-        "LOCAL_AI_EMBED_BACKEND": "none"
+        "LOCAL_LIBRARY_DIR": "C:\\Users\\salih\\local-library",
+        "LOCAL_LIBRARY_ZIM_DIR": "C:\\Users\\salih\\wiki-zim",
+        "LOCAL_LIBRARY_EMBED_BACKEND": "none"
       }
     },
     "compute": {
-      "command": "C:\\Users\\salih\\Github\\ai\\local-ai\\.venv\\Scripts\\local-ai-compute.exe",
-      "env": {
-        "LOCAL_AI_WORKSPACE": "C:\\Users\\salih\\local-ai-workspace"
-      }
+      "command": "C:\\Users\\salih\\Github\\ai\\local-library\\.venv\\Scripts\\local-library-compute.exe"
     },
     "documents": {
-      "command": "C:\\Users\\salih\\Github\\ai\\local-ai\\.venv\\Scripts\\local-ai-documents.exe",
-      "env": {
-        "LOCAL_AI_WORKSPACE": "C:\\Users\\salih\\local-ai-workspace"
-      }
+      "command": "C:\\Users\\salih\\Github\\ai\\local-library\\.venv\\Scripts\\local-library-documents.exe"
     },
     "web": {
       "command": "C:\\Users\\salih\\AppData\\Local\\Programs\\Python\\Python313\\Scripts\\uvx.exe",

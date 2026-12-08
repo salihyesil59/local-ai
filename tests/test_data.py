@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from local_ai import data
+from local_library import data
 
 ZIM_V1 = b"old zim content"
 ZIM_V2 = b"new zim content, longer than the old one" * 1000
@@ -91,10 +91,10 @@ def server(monkeypatch, tmp_path):
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_port}"
-    monkeypatch.setenv("LOCAL_AI_KIWIX_CATALOG", base)
-    monkeypatch.setenv("LOCAL_AI_ARXIV_OAI", f"{base}/oai2")
-    monkeypatch.setenv("LOCAL_AI_ARXIV_PDF", f"{base}/pdf")
-    monkeypatch.setenv("LOCAL_AI_WORKSPACE", str(tmp_path / "ws"))
+    monkeypatch.setenv("LOCAL_LIBRARY_KIWIX_CATALOG", base)
+    monkeypatch.setenv("LOCAL_LIBRARY_ARXIV_OAI", f"{base}/oai2")
+    monkeypatch.setenv("LOCAL_LIBRARY_ARXIV_PDF", f"{base}/pdf")
+    monkeypatch.setenv("LOCAL_LIBRARY_DIR", str(tmp_path / "library"))
     Handler.calls.clear()
     yield base
     httpd.shutdown()

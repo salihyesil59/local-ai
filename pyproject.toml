@@ -1,5 +1,5 @@
 [project]
-name = "local-ai"
+name = "local-library"
 dynamic = ["version"]
 description = "Offline library for local AI models and coding agents: search your books, offline Wikipedia and docs from the command line or over MCP."
 readme = "README.md"
@@ -14,25 +14,27 @@ dependencies = [
 library = ["pymupdf>=1.24", "libzim>=3.10"]
 compute = ["scipy>=1.10", "sympy>=1.12", "pint>=0.23", "matplotlib>=3.7", "jupyter_client>=8", "ipykernel>=6"]
 rerank = ["sentence-transformers>=3"]
-all = ["local-ai[library,compute]"]
-dev = ["local-ai[all]", "pytest>=8", "ruff>=0.6"]
+all = ["local-library[library,compute]"]
+dev = ["local-library[all]", "pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
-local-ai = "local_ai.cli:cli"
-local-ai-index = "local_ai.servers.library.server:index_main"
-local-ai-library = "local_ai.servers.library.server:main"
-local-ai-compute = "local_ai.servers.compute.server:main"
-local-ai-documents = "local_ai.servers.documents.server:main"
+local-library = "local_library.cli:cli"
+local-library-mcp = "local_library.servers.library.server:main"
+local-library-compute = "local_library.servers.compute.server:main"
+local-library-documents = "local_library.servers.documents.server:main"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.dynamic]
-version = { attr = "local_ai.__version__" }
+version = { attr = "local_library.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+local_library = ["agent_skills/*/SKILL.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -47,4 +49,4 @@ select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["E501"]  # the formatter wraps code; the remaining long lines are embedded HTML/CSS/SQL strings
 
 [tool.ruff.lint.isort]
-known-first-party = ["local_ai"]
+known-first-party = ["local_library"]

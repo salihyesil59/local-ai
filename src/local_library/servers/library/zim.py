@@ -1,6 +1,6 @@
 """Kiwix ZIM archives (offline Wikipedia, DevDocs): loading, HTML to text, article lookup and sections.
 
-Archives come from LOCAL_AI_ZIM_DIR. wikipedia_* files serve `wikipedia` (language from the ZIM metadata),
+Archives come from LOCAL_LIBRARY_ZIM_DIR. wikipedia_* files serve `wikipedia` (language from the ZIM metadata),
 devdocs_* files serve `docs`; the library's `search` reads passages from all of them.
 """
 
@@ -11,7 +11,7 @@ import re
 import urllib.parse
 from html.parser import HTMLParser
 
-from local_ai.servers.common import MAX_OUTPUT, http_get, log, truncate, zim_files
+from local_library.servers.common import MAX_OUTPUT, http_get, log, truncate, zim_files
 
 
 class _HtmlToText(HTMLParser):
@@ -121,12 +121,17 @@ def html_sections(raw: str) -> list[tuple[str, str]]:
     return out
 
 
-ZIM_LANG = {"en": "eng", "tr": "tur"}
+# Wikipedia language codes and the ISO 639-3 codes in ZIM metadata; an archive also counts for a language when its
+# file name says so (wikipedia_de_all_maxi_... for de), as Kiwix names them.
+ZIM_LANG = {
+    "en": "eng", "tr": "tur", "de": "deu", "fr": "fra", "es": "spa", "it": "ita", "pt": "por", "nl": "nld",
+    "ru": "rus", "pl": "pol", "uk": "ukr", "ar": "ara", "fa": "fas", "zh": "zho", "ja": "jpn", "ko": "kor",
+}  # fmt: skip
 _archives = None
 
 
 def archives():
-    """All ZIM archives in LOCAL_AI_ZIM_DIR, opened once: [(name, languages, archive)]."""
+    """All ZIM archives in LOCAL_LIBRARY_ZIM_DIR, opened once: [(name, languages, archive)]."""
     global _archives
     if _archives is None:
         from libzim.reader import Archive
@@ -149,7 +154,11 @@ def archives():
 
 def local_zims(lang):
     """Wikipedia archives (wikipedia_*) for a language. Other ZIMs such as DevDocs stay out of Wikipedia search."""
-    return [(name, a) for name, langs, a in archives() if name.startswith("wikipedia_") and ZIM_LANG[lang] in langs]
+    return [
+        (name, a)
+        for name, langs, a in archives()
+        if name.startswith("wikipedia_") and (ZIM_LANG.get(lang) in langs or name.split("_")[1:2] == [lang])
+    ]
 
 
 def doc_archives(library=""):
@@ -326,11 +335,11 @@ def wikipedia_online(lang, query, section=""):
 def wikipedia(query: str, lang: str = "en", online: bool = False, section: str = "") -> str:
     """Return the Wikipedia article that best matches the query, as text with formulas in TeX ($...$).
     Uses the offline Wikipedia archive first (works without internet); falls back to the online Wikipedia.
-    lang: 'en' or 'tr' (English articles are usually more detailed for physics). Set online=True to skip the
+    lang: a Wikipedia language code such as 'en', 'tr' or 'de' (English articles are often more detailed). Set online=True to skip the
     offline archive, e.g. for very recent topics. section: return only that section of the article (e.g.
     'Incompressible flow'); long articles end with their section list. If the article is not the right one,
     query one of the listed other matches."""
-    lang = lang if lang in ZIM_LANG else "en"
+    lang = lang.lower() if re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z]+)?", lang) else "en"
     if not online:
         found = zim_lookup(local_zims(lang), query)
         if found:
@@ -360,7 +369,7 @@ def docs(query: str, library: str = "", section: str = "") -> str:
     if not found_archives:
         available = sorted({lib for lib, _ in doc_archives()})
         if not available:
-            return "No offline documentation installed (no devdocs_*.zim files in LOCAL_AI_ZIM_DIR)."
+            return "No offline documentation installed (no devdocs_*.zim files in LOCAL_LIBRARY_ZIM_DIR)."
         return f"No offline documentation for '{library}'. Available libraries: {', '.join(available)}."
     found = zim_lookup(found_archives, query)
     if not found:

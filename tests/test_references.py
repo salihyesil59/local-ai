@@ -3,10 +3,10 @@ import sqlite3
 
 import pymupdf
 
-from local_ai.servers.bibtex import format_entry, make_key, parse_bibtex, pdf_paths_from_file_field
-from local_ai.servers.common import HashEmbedder
-from local_ai.servers.library import importers
-from local_ai.servers.library.server import Library, format_hit
+from local_library.servers.bibtex import format_entry, make_key, parse_bibtex, pdf_paths_from_file_field
+from local_library.servers.common import HashEmbedder
+from local_library.servers.library import importers
+from local_library.servers.library.server import Library, format_hit
 
 BIB = r"""
 @string{prl = "Physical Review Letters"}
